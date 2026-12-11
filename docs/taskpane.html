@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rastreador de Fórmulas</title>
+  <!-- Official Microsoft library for Office add-ins. The page loads nothing else from outside. -->
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <link rel="stylesheet" href="taskpane.css">
+</head>
+<body>
+  <header class="toolbar">
+    <button id="btnUse" class="primary" title="Analisar a célula selecionada no Excel">Analisar seleção</button>
+    <button id="btnBack" title="Voltar para a célula analisada antes" disabled>&#9664;</button>
+    <button id="btnFwd" title="Avançar" disabled>&#9654;</button>
+    <button id="btnOrigin" title="Voltar para a primeira célula analisada" disabled>Origem</button>
+    <label class="follow" title="Analisa automaticamente cada célula que você selecionar no Excel">
+      <input type="checkbox" id="chkFollow"> Seguir seleção
+    </label>
+  </header>
+
+  <div id="msg" class="msg hidden"></div>
+
+  <main id="main" class="hidden">
+    <section class="card">
+      <div class="cell-head">
+        <a href="#" id="cellAddr" class="addr" title="Ir para a célula"></a>
+        <span id="cellKind" class="badge"></span>
+      </div>
+      <div class="row"><span class="lbl">Valor</span><span id="cellValue" class="val"></span></div>
+      <div id="formulaBox" class="formula-box"></div>
+      <div id="hints" class="hints"></div>
+    </section>
+
+    <section class="card" id="refsCard">
+      <h2>Composição da fórmula</h2>
+      <p class="help">Cada referência usada na fórmula, com o valor atual. Clique para ir até ela; use &#8627; para analisar.</p>
+      <table class="refs"><tbody id="refsBody"></tbody></table>
+    </section>
+
+    <section class="card">
+      <h2>Precedentes <span class="sub">de onde a célula puxa dados</span></h2>
+      <div id="precTree" class="tree"></div>
+    </section>
+
+    <section class="card">
+      <h2>Dependentes <span class="sub">quem usa esta célula</span></h2>
+      <div id="depTree" class="tree"></div>
+    </section>
+
+    <p class="foot">Clique em um item para ir até a célula. &#9656; abre o próximo nível. &#8627; torna o item a célula analisada.</p>
+  </main>
+
+  <div id="loading" class="loading hidden">Carregando…</div>
+
+  <script src="formula.js"></script>
+  <script src="taskpane.js"></script>
+</body>
+</html>

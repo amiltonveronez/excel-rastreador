@@ -1,0 +1,349 @@
+/*
+ * formula.js: reads the text of an Excel formula and splits it into pieces
+ * (references, functions, numbers, text...). Pure logic: no access to Excel.
+ * Used by the task pane and by the automated tests.
+ */
+(function (root) {
+  "use strict";
+
+  var CELL = "\\$?[A-Za-z]{1,3}\\$?\\d+";
+  var COL = "\\$?[A-Za-z]{1,3}";
+  var ROW = "\\$?\\d+";
+  // A reference after "Sheet!" (or alone): range, column range, row range or single cell
+  var REF_BODY = new RegExp(
+    "^(?:" + CELL + ":" + CELL + "|" + COL + ":" + COL + "|" + ROW + ":" + ROW + "|" + CELL + ")(?![A-Za-z0-9_(])"
+  );
+  var WORD = /^[A-Za-z_\\][A-Za-z0-9_.\\]*/;
+  var CELL_ONLY = new RegExp("^" + CELL + "$");
+  var MAX_COL = 16384;
+
+  // Functions whose references Excel itself does not trace
+  var DYNAMIC_FUNCS = { INDIRECT: 1, OFFSET: 1 };
+
+  function colToNum(letters) {
+    var n = 0;
+    letters = letters.toUpperCase();
+    for (var i = 0; i < letters.length; i++) n = n * 26 + (letters.charCodeAt(i) - 64);
+    return n;
+  }
+
+  function isValidCell(text) {
+    var m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(text);
+    if (!m) return false;
+    return colToNum(m[1]) <= MAX_COL && parseInt(m[2], 10) >= 1 && parseInt(m[2], 10) <= 1048576;
+  }
+
+  function readQuotedSheet(s, i) {
+    // s[i] === "'"; returns index after the closing quote, or -1
+    var j = i + 1;
+    while (j < s.length) {
+      if (s[j] === "'") {
+        if (s[j + 1] === "'") { j += 2; continue; }
+        return j + 1;
+      }
+      j++;
+    }
+    return -1;
+  }
+
+  function readBracket(s, i) {
+    // s[i] === "["; handles nested brackets (structured references)
+    var depth = 0;
+    for (var j = i; j < s.length; j++) {
+      if (s[j] === "[") depth++;
+      else if (s[j] === "]") { depth--; if (depth === 0) return j + 1; }
+    }
+    return s.length;
+  }
+
+  function unquoteSheet(name) {
+    if (name.length >= 2 && name[0] === "'" && name[name.length - 1] === "'") {
+      return name.slice(1, -1).replace(/''/g, "'");
+    }
+    return name;
+  }
+
+  function quoteSheet(name) {
+    if (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) && !isValidCell(name)) return name;
+    return "'" + name.replace(/'/g, "''") + "'";
+  }
+
+  /**
+   * Splits a formula into tokens. Each token: {type, text, start, end, ...}
+   * types: string, number, bool, error, ref, name, func, structured, external,
+   *        array, sep, op, open, close, space, other
+   * ref tokens carry: sheet (unquoted name or null), address (no sheet), kind
+   */
+  function tokenize(formula) {
+    var s = String(formula || "");
+    var tokens = [];
+    var i = 0;
+    if (s[0] === "=") { tokens.push({ type: "op", text: "=", start: 0, end: 1 }); i = 1; }
+
+    function push(t) { tokens.push(t); }
+
+    function tryRefAfterSheet(start, sheetText, afterBang) {
+      var rest = s.slice(afterBang);
+      var m = REF_BODY.exec(rest);
+      if (m) {
+        var end = afterBang + m[0].length;
+        if (s[end] === "#") end++; // spill reference A1#
+        push({
+          type: "ref", text: s.slice(start, end), start: start, end: end,
+          sheet: unquoteSheet(sheetText), address: m[0].replace(/#$/, ""),
+          kind: m[0].indexOf(":") >= 0 ? "range" : "cell", spill: s[end - 1] === "#"
+        });
+        return end;
+      }
+      var w = WORD.exec(rest);
+      if (w) {
+        var end2 = afterBang + w[0].length;
+        push({ type: "name", text: s.slice(start, end2), start: start, end: end2, sheet: unquoteSheet(sheetText), name: w[0] });
+        return end2;
+      }
+      return -1;
+    }
+
+    while (i < s.length) {
+      var c = s[i];
+      var start = i;
+
+      if (c === '"') {
+        var j = i + 1;
+        while (j < s.length) {
+          if (s[j] === '"') { if (s[j + 1] === '"') { j += 2; continue; } j++; break; }
+          j++;
+        }
+        push({ type: "string", text: s.slice(i, j), start: i, end: j });
+        i = j; continue;
+      }
+
+      if (c === "'") {
+        var q = readQuotedSheet(s, i);
+        if (q > 0 && s[q] === "!") {
+          var r = tryRefAfterSheet(i, s.slice(i, q), q + 1);
+          if (r > 0) { i = r; continue; }
+        }
+        push({ type: "other", text: c, start: i, end: i + 1 });
+        i++; continue;
+      }
+
+      if (c === "[") {
+        // External workbook ([Book.xlsx]Sheet!A1) or structured reference ([@Col])
+        var b = readBracket(s, i);
+        var tail = /^('(?:[^']|'')*'|[A-Za-z0-9_. ]+)?!/.exec(s.slice(b));
+        if (tail) {
+          var ext = b + tail[0].length;
+          var m2 = REF_BODY.exec(s.slice(ext)) || WORD.exec(s.slice(ext));
+          if (m2) ext += m2[0].length;
+          push({ type: "external", text: s.slice(i, ext), start: i, end: ext });
+          i = ext; continue;
+        }
+        push({ type: "structured", text: s.slice(i, b), start: i, end: b });
+        i = b; continue;
+      }
+
+      if (c === "{") {
+        var e = s.indexOf("}", i);
+        e = e < 0 ? s.length : e + 1;
+        push({ type: "array", text: s.slice(i, e), start: i, end: e });
+        i = e; continue;
+      }
+
+      if (c === "#") {
+        var em = /^#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|GETTING_DATA|SPILL!|CALC!|FIELD!|BLOCKED!|BUSY!|CONNECT!|UNKNOWN!|PYTHON!)/i.exec(s.slice(i));
+        var len = em ? em[0].length : 1;
+        push({ type: "error", text: s.slice(i, i + len), start: i, end: i + len });
+        i += len; continue;
+      }
+
+      if (c === "$" || /[A-Za-z_\\]/.test(c) || /\d/.test(c)) {
+        var rest = s.slice(i);
+        // Row range like 1:3 or $1:$3
+        var rowR = new RegExp("^" + ROW + ":" + ROW + "(?![A-Za-z0-9_(])").exec(rest);
+        if (rowR && /^[\d$]/.test(c)) {
+          push({ type: "ref", text: rowR[0], start: i, end: i + rowR[0].length, sheet: null, address: rowR[0], kind: "range" });
+          i += rowR[0].length; continue;
+        }
+        if (/\d/.test(c) || (c === "." && /\d/.test(s[i + 1]))) {
+          var nm = /^\d*\.?\d+(?:[eE][+-]?\d+)?%?/.exec(rest);
+          push({ type: "number", text: nm[0], start: i, end: i + nm[0].length });
+          i += nm[0].length; continue;
+        }
+        // Reference without sheet ($A$1, A1:B2, A:A)
+        var refm = REF_BODY.exec(rest);
+        if (refm && s[i + refm[0].length] !== "!" && refm[0].split(":").every(function (p) { return isValidCell(p) || /^\$?[A-Za-z]{1,3}$/.test(p) || /^\$?\d+$/.test(p); })) {
+          var end = i + refm[0].length;
+          var spill = s[end] === "#";
+          if (spill) end++;
+          push({ type: "ref", text: s.slice(i, end), start: i, end: end, sheet: null, address: refm[0], kind: refm[0].indexOf(":") >= 0 ? "range" : "cell", spill: spill });
+          i = end; continue;
+        }
+        var w = WORD.exec(rest);
+        if (w) {
+          var wend = i + w[0].length;
+          if (s[wend] === "!") {
+            var r2 = tryRefAfterSheet(i, w[0], wend + 1);
+            if (r2 > 0) { i = r2; continue; }
+          }
+          if (s[wend] === "(") {
+            push({ type: "func", text: w[0], start: i, end: wend, name: w[0].toUpperCase().replace(/^_XLFN\.|^_XLWS\./, "") });
+            i = wend; continue;
+          }
+          if (s[wend] === "[") {
+            var sb = readBracket(s, wend);
+            push({ type: "structured", text: s.slice(i, sb), start: i, end: sb });
+            i = sb; continue;
+          }
+          var up = w[0].toUpperCase();
+          if (up === "TRUE" || up === "FALSE") push({ type: "bool", text: w[0], start: i, end: wend });
+          else push({ type: "name", text: w[0], start: i, end: wend, sheet: null, name: w[0] });
+          i = wend; continue;
+        }
+      }
+
+      if (c === "(") { push({ type: "open", text: c, start: i, end: i + 1 }); i++; continue; }
+      if (c === ")") { push({ type: "close", text: c, start: i, end: i + 1 }); i++; continue; }
+      if (c === "," || c === ";") { push({ type: "sep", text: c, start: i, end: i + 1 }); i++; continue; }
+      if (/\s/.test(c)) {
+        var sp = /^\s+/.exec(s.slice(i))[0];
+        push({ type: "space", text: sp, start: i, end: i + sp.length });
+        i += sp.length; continue;
+      }
+      var op = /^(<>|<=|>=|[+\-*\/^&=<>%:@])/.exec(s.slice(i));
+      if (op) { push({ type: "op", text: op[0], start: i, end: i + op[0].length }); i += op[0].length; continue; }
+      push({ type: "other", text: c, start: start, end: i + 1 });
+      i++;
+    }
+    return tokens;
+  }
+
+  /** Text of a token for display: commas between arguments become semicolons. */
+  function displayText(t) {
+    if (t.type === "sep" && t.text === ",") return ";";
+    return t.text;
+  }
+
+  function toSemicolons(formula) {
+    return tokenize(formula).map(displayText).join("");
+  }
+
+  /** Summary of what deserves attention in a formula (auditing hints). */
+  function analyze(formula) {
+    var tokens = tokenize(formula);
+    var out = { refs: [], names: [], funcs: [], hardcodedNumbers: [], dynamic: [], external: [], structured: [] };
+    var seenRefs = {};
+    tokens.forEach(function (t, idx) {
+      if (t.type === "ref") {
+        var key = (t.sheet || "") + "!" + t.address.replace(/\$/g, "").toUpperCase();
+        if (!seenRefs[key]) { seenRefs[key] = 1; out.refs.push(t); }
+      } else if (t.type === "name") out.names.push(t);
+      else if (t.type === "func") {
+        if (out.funcs.indexOf(t.name) < 0) out.funcs.push(t.name);
+        if (DYNAMIC_FUNCS[t.name] && out.dynamic.indexOf(t.name) < 0) out.dynamic.push(t.name);
+      } else if (t.type === "number") {
+        // Ignore numbers that are function arguments like column indexes? Keep it simple:
+        // flag every literal number except 0 and 1, which are usually structural.
+        var v = parseFloat(t.text);
+        if (!(v === 0 || v === 1)) out.hardcodedNumbers.push(t.text);
+      } else if (t.type === "external") out.external.push(t.text);
+      else if (t.type === "structured") out.structured.push(t.text);
+    });
+    return out;
+  }
+
+  /** Splits "Sheet1!A1:B2, 'My, Sheet'!C3" into parts, respecting quotes. */
+  function splitAddressList(list) {
+    var parts = [], cur = "", inQ = false;
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (c === "'") {
+        if (inQ && list[i + 1] === "'") { cur += "''"; i++; continue; }
+        inQ = !inQ; cur += c; continue;
+      }
+      if (c === "," && !inQ) { if (cur.trim()) parts.push(cur.trim()); cur = ""; continue; }
+      cur += c;
+    }
+    if (cur.trim()) parts.push(cur.trim());
+    return parts;
+  }
+
+  /** "'My Sheet'!$A$1:B2" -> {sheet: "My Sheet", address: "A1:B2"} */
+  function parseFullAddress(full, defaultSheet) {
+    var idx = full.lastIndexOf("!");
+    var sheet = defaultSheet || null, addr = full;
+    if (idx >= 0) { sheet = unquoteSheet(full.slice(0, idx)); addr = full.slice(idx + 1); }
+    return { sheet: sheet, address: addr.replace(/\$/g, "").toUpperCase() };
+  }
+
+  /** Lists the cells of a rectangular address like "B2:C4" (up to max). */
+  function expandRange(address, max) {
+    var m = /^([A-Z]{1,3})(\d+)(?::([A-Z]{1,3})(\d+))?$/.exec(address.replace(/\$/g, "").toUpperCase());
+    if (!m) return null;
+    var c1 = colToNum(m[1]), r1 = +m[2];
+    var c2 = m[3] ? colToNum(m[3]) : c1, r2 = m[4] ? +m[4] : r1;
+    var cells = [], total = (Math.abs(c2 - c1) + 1) * (Math.abs(r2 - r1) + 1);
+    for (var r = Math.min(r1, r2); r <= Math.max(r1, r2); r++) {
+      for (var c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) {
+        if (cells.length >= max) return { cells: cells, total: total };
+        cells.push(numToCol(c) + r);
+      }
+    }
+    return { cells: cells, total: total };
+  }
+
+  function numToCol(n) {
+    var s = "";
+    while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+    return s;
+  }
+
+  /**
+   * Indented layout of a long formula: each function's arguments on their own line
+   * when the call is long. Returns an array of lines, each line an array of tokens
+   * (with an "indent" number on the line).
+   */
+  function layout(formula, width) {
+    width = width || 40;
+    var tokens = tokenize(formula).filter(function (t) { return t.type !== "space"; });
+    // matching parenthesis and length of each call
+    var stack = [], match = {};
+    tokens.forEach(function (t, i) {
+      if (t.type === "open") stack.push(i);
+      else if (t.type === "close" && stack.length) { var o = stack.pop(); match[o] = i; match[i] = o; }
+    });
+    function spanLen(a, b) { var n = 0; for (var k = a; k <= b; k++) n += displayText(tokens[k]).length; return n; }
+    var lines = [], cur = { indent: 0, tokens: [] }, depth = 0, broken = [];
+    function newline(ind) { if (cur.tokens.length) lines.push(cur); cur = { indent: ind, tokens: [] }; }
+    tokens.forEach(function (t, i) {
+      if (t.type === "open") {
+        cur.tokens.push(t);
+        var close = match[i];
+        var brk = close !== undefined && spanLen(i, close) > width;
+        broken.push(brk);
+        depth++;
+        if (brk) newline(depth);
+      } else if (t.type === "close") {
+        var wasBroken = broken.pop();
+        depth = Math.max(0, depth - 1);
+        if (wasBroken) newline(depth);
+        cur.tokens.push(t);
+      } else if (t.type === "sep" && broken.length && broken[broken.length - 1]) {
+        cur.tokens.push(t);
+        newline(depth);
+      } else {
+        cur.tokens.push(t);
+      }
+    });
+    newline(0);
+    return lines;
+  }
+
+  var api = {
+    tokenize: tokenize, toSemicolons: toSemicolons, displayText: displayText, analyze: analyze,
+    splitAddressList: splitAddressList, parseFullAddress: parseFullAddress, expandRange: expandRange,
+    quoteSheet: quoteSheet, unquoteSheet: unquoteSheet, layout: layout, isValidCell: isValidCell
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.FormulaParser = api;
+})(this);
