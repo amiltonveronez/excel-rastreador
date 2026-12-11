@@ -20,18 +20,20 @@ Excel do Microsoft 365 para Windows atualizado. Também funciona no Excel para a
 
 ## Como instalar (uma vez por computador)
 
-1. Baixe o arquivo **manifest.xml** (o link fica na página do repositório) e salve, por exemplo, em Documentos.
+1. Baixe o arquivo **manifest.xml** na [página do Rastreador](https://amiltonveronez.github.io/excel-rastreador/) e salve, por exemplo, em Documentos.
 2. No Excel, abra qualquer pasta de trabalho.
-3. Vá em **Página Inicial > Suplementos** (em inglês: Home > Add-ins) e clique em **Mais Suplementos** ou **Obter Suplementos**.
-4. Na janela que abrir, entre em **Meus Suplementos** (My Add-ins) e clique em **Carregar Meu Suplemento** (Upload My Add-in). Às vezes esse link fica em **Gerenciar Meus Suplementos**, no canto da janela.
-5. Escolha o manifest.xml e confirme.
-6. Vai aparecer o botão **Rastrear Fórmulas** no grupo **Auditoria**, na guia Página Inicial. Clique nele para abrir o painel.
+3. Na guia **Home**, clique em **Add-ins**, no canto direito da faixa de opções. Depois, clique em **More Add-ins** (ou **Get Add-ins**).
+   Excel em português: Página Inicial > Suplementos > Mais Suplementos.
+4. Na janela que abrir, entre em **My Add-ins** e clique em **Upload My Add-in**. Se não aparecer, procure em **Manage My Add-ins**, no canto da janela.
+   Em português: Meus Suplementos > Carregar Meu Suplemento.
+5. Clique em **Browse**, escolha o manifest.xml e clique em **Upload**.
+6. Vai aparecer o botão **Rastrear Fórmulas**, no grupo **Auditoria** da guia Home. Clique nele para abrir o painel.
 
 Dica: dá para soltar o painel e deixá-lo flutuando. É só arrastar o título dele.
 
 ## Como desinstalar
 
-Vá em **Página Inicial > Suplementos > Mais Suplementos > Meus Suplementos**, clique nos três pontinhos ao lado de "Rastreador de Fórmulas" e escolha **Remover**. Se ele tiver sido instalado por pasta compartilhada, basta apagar o manifest.xml e reiniciar o Excel.
+Vá em **Home > Add-ins > More Add-ins > My Add-ins** (em português: Página Inicial > Suplementos > Mais Suplementos > Meus Suplementos). Clique nos três pontinhos (**...**) ao lado de "Rastreador de Fórmulas" e escolha **Remove** (Remover).
 
 ## Atualizações
 
