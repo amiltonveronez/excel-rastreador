@@ -1,11 +1,13 @@
 # Rastreador de Fórmulas para Excel
 
-Suplemento (add-in) para auditar modelos no Excel. Ele abre um painel lateral que mostra, para a célula selecionada:
+Suplemento (add-in) para auditar modelos no Excel. Ele abre um painel lateral que mostra, para a célula analisada:
 
-- **A fórmula decomposta.** As referências aparecem coloridas e clicáveis, e cada uma vem com o valor atual. Fórmulas longas são quebradas em linhas por função.
-- **Os precedentes**, ou seja, de onde a célula puxa dados, e **os dependentes**, quem usa a célula. Funciona entre abas da mesma pasta de trabalho.
-- **Navegação nível a nível.** ▸ abre o próximo nível, um clique leva até a célula e ↳ transforma o item na célula analisada. Os botões ◀ ▶ e Origem refazem o caminho.
-- **Alertas de auditoria:** número fixo dentro da fórmula, uso de INDIRECT/OFFSET (que o Excel não rastreia), links para outros arquivos e referências circulares.
+- **A fórmula decomposta.** As referências aparecem coloridas e clicáveis, e cada uma vem com o valor atual.
+- **De onde vem** (precedentes) e **Para onde vai** (dependentes), em abas, com uma célula por linha. Intervalos como B8:D8 aparecem como subtítulo, com as células logo abaixo.
+- **Navegação nível a nível com trilha.** Você entra em uma célula com › (ou duplo clique) e volta clicando na trilha do topo.
+- **Teclado** (com o painel em foco): ↑ ↓ escolhem, → entra, ← volta, Enter vai até a célula, Tab troca a aba.
+- **Modelos grandes:** agrupamento por aba, filtro e "mostrar mais".
+- **Alertas de auditoria:** número fixo dentro da fórmula, uso de INDIRECT/OFFSET (que o Excel não rastreia), links para outros arquivos.
 
 ## Segurança e privacidade
 
