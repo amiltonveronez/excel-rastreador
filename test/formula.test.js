@@ -63,3 +63,9 @@ assert.strictEqual(show(F.parse("=TODAY()")), "TODAY()");
 assert.strictEqual(F.nodeText(f1, F.parse(f1).args[1]), "ROUND(AVERAGE(B8:D8)*(1+DRE!D12-DRE!B12);1)");
 assert.strictEqual(F.parse("=SUM(1,2").type, "func"); // unbalanced does not throw
 console.log("All parser tests passed.");
+
+// v4.1: structural numbers (ROUND digits, lookup indexes) are not flagged as hard-coded
+assert.deepStrictEqual(F.analyze("=ROUND(A1*1.05,2)").hardcodedNumbers, ["1.05"]);
+assert.deepStrictEqual(F.analyze("=VLOOKUP(A1,B:D,3,FALSE)*12").hardcodedNumbers, ["12"]);
+assert.deepStrictEqual(F.analyze("=ROUND(-A1,-3)").hardcodedNumbers, []);
+console.log("Structural-number tests passed.");

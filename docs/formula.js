@@ -229,9 +229,42 @@
   }
 
   /** Summary of what deserves attention in a formula (auditing hints). */
+  // Arguments that are structural (digits, column or row indexes, match type...), by
+  // function and argument position (0-based). A literal number there is not an assumption.
+  var STRUCTURAL_ARGS = {
+    ROUND: [1], ROUNDUP: [1], ROUNDDOWN: [1], TRUNC: [1], FIXED: [1],
+    VLOOKUP: [2, 3], HLOOKUP: [2, 3], INDEX: [1, 2, 3], MATCH: [2], XMATCH: [2, 3], XLOOKUP: [4, 5],
+    OFFSET: [1, 2, 3, 4], CHOOSE: [0], LEFT: [1], RIGHT: [1], MID: [1, 2], LARGE: [1], SMALL: [1],
+    RANK: [2], "RANK.EQ": [2], WEEKDAY: [1], WEEKNUM: [1], EOMONTH: [1], EDATE: [1], SUBTOTAL: [0],
+    AGGREGATE: [0, 1], NETWORKDAYS: [], DATE: [0, 1, 2], CHOOSECOLS: [1, 2, 3], CHOOSEROWS: [1, 2, 3],
+    TAKE: [1, 2], DROP: [1, 2], SEQUENCE: [0, 1, 2, 3], ADDRESS: [0, 1, 2], INDIRECT: [1], SORT: [1, 2, 3]
+  };
+  function structuralNumberStarts(formula) {
+    var starts = {};
+    var ast;
+    try { ast = parse(formula); } catch (e) { return starts; }
+    (function walk(n) {
+      if (!n) return;
+      if (n.type === "func" && n.args) {
+        var pos = STRUCTURAL_ARGS[n.name] || [];
+        n.args.forEach(function (a, i) {
+          var x = a; while (x && x.type === "paren") x = x.inner;
+          if (pos.indexOf(i) >= 0 && x && (x.type === "num" || (x.type === "un" && x.arg && x.arg.type === "num"))) {
+            var num = x.type === "num" ? x : x.arg;
+            starts[num.start] = 1;
+          }
+        });
+      }
+      ["inner", "arg", "left", "right", "partial"].forEach(function (k) { if (n[k]) walk(n[k]); });
+      if (n.args) n.args.forEach(walk);
+    })(ast);
+    return starts;
+  }
+
   function analyze(formula) {
     var tokens = tokenize(formula);
-    var out = { refs: [], names: [], funcs: [], hardcodedNumbers: [], dynamic: [], external: [], structured: [] };
+    var structural = structuralNumberStarts(formula);
+    var out = { refs: [], names: [], funcs: [], hardcodedNumbers: [], hardStarts: {}, dynamic: [], external: [], structured: [] };
     var seenRefs = {};
     tokens.forEach(function (t, idx) {
       if (t.type === "ref") {
@@ -242,10 +275,10 @@
         if (out.funcs.indexOf(t.name) < 0) out.funcs.push(t.name);
         if (DYNAMIC_FUNCS[t.name] && out.dynamic.indexOf(t.name) < 0) out.dynamic.push(t.name);
       } else if (t.type === "number") {
-        // Ignore numbers that are function arguments like column indexes? Keep it simple:
-        // flag every literal number except 0 and 1, which are usually structural.
+        // Flag literal numbers that may be assumptions: not 0 or 1, and not a structural
+        // argument such as ROUND digits or a VLOOKUP column index.
         var v = parseFloat(t.text);
-        if (!(v === 0 || v === 1)) out.hardcodedNumbers.push(t.text);
+        if (!(v === 0 || v === 1) && !structural[t.start]) { out.hardcodedNumbers.push(t.text); out.hardStarts[t.start] = 1; }
       } else if (t.type === "external") out.external.push(t.text);
       else if (t.type === "structured") out.structured.push(t.text);
     });

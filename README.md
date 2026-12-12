@@ -9,14 +9,14 @@ Suplemento (add-in) para auditar modelos no Excel. Ele abre um painel lateral qu
 - **Navegação nível a nível com trilha.** Você entra em uma célula com › (ou duplo clique) e volta clicando na trilha do topo.
 - **Teclado** (com o painel em foco): ↑ ↓ escolhem, → entra, ← volta, Enter vai até a célula, Tab troca a aba.
 - **Editar a fórmula pelo painel:** "✎ Editar fórmula" (ou duplo clique numa referência da fórmula). Nada muda até você clicar em **Aplicar**, e "↶ Desfazer alteração" volta a fórmula anterior.
-- **Atalhos no Excel** (exigem o manifest.xml da versão 1.1): **Ctrl+Alt+Shift+P** abre "De onde vem" da célula selecionada, e **Ctrl+Alt+Shift+D** abre "Para onde vai".
-- **Contorno roxo** opcional em volta das células em foco.
+- **Atalhos no Excel** (exigem o manifest.xml da versão 1.1): **Ctrl+Shift+Q** abre "De onde vem" da célula selecionada, e **Ctrl+Shift+W** abre "Para onde vai". Se o Excel perguntar qual comando usar, escolha o Rastreador. Para desfazer essa escolha depois: na caixa de pesquisa do Excel (Tell Me), procure "Reset Office Add-in Shortcut Preferences".
+- **Destacar em lilás** (opcional): pinta de lilás claro as células em foco, com um formato condicional temporário que não atrapalha os cliques e é apagado ao mudar de item.
 - **Modelos grandes:** agrupamento por aba, filtro e "mostrar mais".
 - **Alertas de auditoria:** número fixo dentro da fórmula, uso de INDIRECT/OFFSET (que o Excel não rastreia), links para outros arquivos.
 
 ## Segurança e privacidade
 
-- Não usa macros. As planilhas continuam .xlsx e nada fica gravado nelas.
+- Não usa macros. As planilhas continuam .xlsx. O painel só grava na planilha quando você pede: "Aplicar" no editor de fórmula e o destaque lilás (temporário).
 - O painel roda em um ambiente isolado (sandbox) do Excel. Ele lê somente a pasta de trabalho aberta e não acessa outros arquivos do computador.
 - Os dados da planilha não saem do computador. A única coisa que o painel baixa da internet são os próprios arquivos e a biblioteca oficial da Microsoft (office.js).
 - O código é aberto e fica neste repositório.
@@ -51,7 +51,9 @@ Quando o código é atualizado aqui, o painel passa a usar a nova versão na pr�
 - O resultado de cada parte da fórmula é calculado assim: células e funções pelo próprio Excel; operadores (+ − × ÷ ^ &, comparações) e IF/IFERROR/IFNA/NOT pelo painel. O que não dá para calcular com segurança (por exemplo LET, LAMBDA, fórmulas de matriz) aparece como "—".
 - Não rastreia links para outras pastas de trabalho, porque o Excel não fornece essa informação aos suplementos.
 - Referências criadas por INDIRECT e OFFSET não são seguidas. O painel avisa quando a fórmula usa essas funções.
-- Quando um nível tem intervalos muito grandes, a lista mostra no máximo 100 células por intervalo e 200 itens por nível.
+- Intervalos muito grandes: a árvore lista até 200 células por intervalo, e "Para onde vai" mostra 50 por vez (botão "Mostrar mais"). Valores e fórmulas são lidos para até 1.000 células por nível.
+- Ao trocar de aba, o Excel pode puxar o teclado para a planilha. O painel tenta pegar o foco de volta; se as setas pararem de responder no painel, clique nele.
+- Quando a parte destacada da fórmula envolve mais de uma aba, o Excel seleciona só as células da primeira.
 
 ## Teste
 
