@@ -94,3 +94,15 @@ table.refs .go:hover { background: #dcebff; }
 .trow .v { font-weight: 600; }
 .trow.note .f { color: #888; font-style: italic; max-width: none; }
 .formula-box .hl { background: #e6dcf5; border-radius: 2px; }
+
+/* v4: editing */
+.edit-actions { display: flex; gap: 10px; margin-top: 4px; }
+button.link { border: none; background: none; color: #0b5cad; padding: 2px 0; font-size: 12px; }
+button.link:hover { text-decoration: underline; background: none; }
+.edit-pane { margin-top: 6px; }
+.edit-label { font-size: 11.5px; color: #666; font-family: Consolas, monospace; word-break: break-word; margin-bottom: 4px; }
+.edit-pane textarea { width: 100%; font-family: Consolas, monospace; font-size: 12.5px; border: 1px solid #8E44AD; border-radius: 4px; padding: 6px; resize: vertical; }
+.edit-help { font-size: 11px; color: #777; margin: 2px 0 6px; }
+.edit-buttons { display: flex; gap: 6px; }
+.edit-msg { color: #a4262c; font-size: 12px; margin-top: 6px; }
+.edit-msg:empty { display: none; }

@@ -31,6 +31,17 @@
         <span id="cellValue" class="val"></span>
       </div>
       <div id="formulaBox" class="formula-box"></div>
+      <div class="edit-actions">
+        <button id="btnEdit" class="link hidden" title="Alterar a fórmula desta célula. Nada muda até você clicar em Aplicar.">✎ Editar fórmula</button>
+        <button id="btnUndo" class="link hidden">↶ Desfazer alteração</button>
+      </div>
+      <div id="editPane" class="edit-pane hidden">
+        <div class="edit-label">Antes: <span id="editBefore"></span></div>
+        <textarea id="editBox" rows="3" spellcheck="false"></textarea>
+        <div class="edit-help">Escreva como na barra de fórmulas do seu Excel. Enter aplica, Esc cancela.</div>
+        <div class="edit-buttons"><button id="btnApply" class="primary">Aplicar</button><button id="btnCancel">Cancelar</button></div>
+        <div id="editMsg" class="edit-msg"></div>
+      </div>
       <div id="hints" class="hints"></div>
     </section>
 

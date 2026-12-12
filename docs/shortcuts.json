@@ -1,0 +1,10 @@
+{
+  "actions": [
+    { "id": "RastrearDeOndeVem", "type": "ExecuteFunction", "name": "Rastreador: de onde vem (precedentes)" },
+    { "id": "RastrearParaOndeVai", "type": "ExecuteFunction", "name": "Rastreador: para onde vai (dependentes)" }
+  ],
+  "shortcuts": [
+    { "action": "RastrearDeOndeVem", "key": { "default": "Ctrl+Alt+Shift+P" } },
+    { "action": "RastrearParaOndeVai", "key": { "default": "Ctrl+Alt+Shift+D" } }
+  ]
+}

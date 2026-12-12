@@ -8,6 +8,9 @@ Suplemento (add-in) para auditar modelos no Excel. Ele abre um painel lateral qu
 - **O Excel acompanha** o item destacado no painel, inclusive pelas setas do teclado.
 - **Navegação nível a nível com trilha.** Você entra em uma célula com › (ou duplo clique) e volta clicando na trilha do topo.
 - **Teclado** (com o painel em foco): ↑ ↓ escolhem, → entra, ← volta, Enter vai até a célula, Tab troca a aba.
+- **Editar a fórmula pelo painel:** "✎ Editar fórmula" (ou duplo clique numa referência da fórmula). Nada muda até você clicar em **Aplicar**, e "↶ Desfazer alteração" volta a fórmula anterior.
+- **Atalhos no Excel** (exigem o manifest.xml da versão 1.1): **Ctrl+Alt+Shift+P** abre "De onde vem" da célula selecionada, e **Ctrl+Alt+Shift+D** abre "Para onde vai".
+- **Contorno roxo** opcional em volta das células em foco.
 - **Modelos grandes:** agrupamento por aba, filtro e "mostrar mais".
 - **Alertas de auditoria:** número fixo dentro da fórmula, uso de INDIRECT/OFFSET (que o Excel não rastreia), links para outros arquivos.
 

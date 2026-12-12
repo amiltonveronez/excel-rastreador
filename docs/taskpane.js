@@ -58,6 +58,22 @@
     }
   }
 
+  // ---------- keyboard shortcuts in Excel (need the manifest with shared runtime) ----------
+  function shortcut(tab) {
+    return function () {
+      var show = Office.addin && Office.addin.showAsTaskpane ? Office.addin.showAsTaskpane() : Promise.resolve();
+      return Promise.resolve(show).then(function () {
+        if (S.ready) analyzeSelection(tab); else S.pendingTab = tab;
+      }).catch(function (e) { return e && e.code; });
+    };
+  }
+  try {
+    if (window.Office && Office.actions && Office.actions.associate) {
+      Office.actions.associate("RastrearDeOndeVem", shortcut("prec"));
+      Office.actions.associate("RastrearParaOndeVai", shortcut("dep"));
+    }
+  } catch (e) { /* older manifest: no shortcuts */ }
+
   // ---------- startup ----------
   Office.onReady(function (info) {
     if (info.host !== Office.HostType.Excel) { showMsg("Este suplemento funciona apenas no Excel.", true); return; }
@@ -66,7 +82,17 @@
       return;
     }
     S.hasDeps = Office.context.requirements.isSetSupported("ExcelApi", "1.15");
-    $("btnUse").onclick = analyzeSelection;
+    S.ready = true;
+    $("btnUse").onclick = function () { analyzeSelection("prec"); };
+    $("btnEdit").onclick = function () { openEditor(); };
+    $("btnApply").onclick = applyEdit;
+    $("btnCancel").onclick = closeEditor;
+    $("btnUndo").onclick = undoEdit;
+    $("editBox").addEventListener("keydown", function (e) {
+      e.stopPropagation();  // arrows move the text cursor here, not the tree
+      if (e.key === "Enter" && (e.ctrlKey || !e.shiftKey)) { e.preventDefault(); applyEdit(); }
+      if (e.key === "Escape") { e.preventDefault(); closeEditor(); }
+    });
     $("chkFollow").onchange = function (e) { S.follow = e.target.checked; if (S.follow) analyzeSelection(); };
     $("chkPaint").onchange = function (e) {
       S.paint = e.target.checked;
@@ -82,7 +108,7 @@
       ctx.workbook.onSelectionChanged.add(onSelectionChanged);
       return ctx.sync();
     }).catch(function () { /* optional */ });
-    loadCulture().then(analyzeSelection);
+    loadCulture().then(function () { analyzeSelection(S.pendingTab || "prec"); S.pendingTab = null; });
   });
 
   function loadCulture() {
@@ -107,7 +133,7 @@
   }
 
   // ---------- Excel reads ----------
-  function analyzeSelection() {
+  function analyzeSelection(tab) {
     busy(true);
     Excel.run(function (ctx) {
       var cell = ctx.workbook.getActiveCell();
@@ -116,7 +142,7 @@
     }).then(function (ref) {
       busy(false);
       S.path = [{ sheet: ref.sheet, address: ref.address }];
-      S.tab = "prec";
+      S.tab = tab === "dep" ? "dep" : "prec";
       loadLevel();
     }).catch(function (e) { busy(false); showMsg(friendlyError(e), true); });
   }
@@ -132,7 +158,7 @@
       var extra = [];
       return ctx.sync().then(function () {
         ranges.forEach(function (r, i) {
-          if (r.cellCount === 1) r.load("formulas,text,values,valueTypes");
+          if (r.cellCount === 1) r.load("formulas,formulasLocal,text,values,valueTypes");
           else {
             var sum = ctx.workbook.functions.sum(r); sum.load("value,error");
             var cnt = ctx.workbook.functions.count(r); cnt.load("value,error");
@@ -149,6 +175,7 @@
             var f = r.formulas[0][0];
             info.isFormula = typeof f === "string" && f.charAt(0) === "=";
             info.formula = info.isFormula ? f : null;
+            info.formulaLocal = info.isFormula ? (r.formulasLocal ? r.formulasLocal[0][0] : F.toSemicolons(f)) : null;
             info.text = r.text[0][0];
             info.value = r.values[0][0];
             info.valueType = r.valueTypes[0][0];
@@ -355,6 +382,7 @@
         S.level = { info: info, tree: x[0], dep: dep, infoMap: map, precCount: x[0] ? x[0].precCount : 0 };
         $("main").classList.remove("hidden");
         renderCard(info);
+        if (S.lastEditMsg) { showMsg(S.lastEditMsg, false); S.lastEditMsg = null; }
         if (S.tab === "prec" && !info.isFormula && dep.cellCount > 0) S.tab = "dep";
         else if (S.tab === "dep" && dep.cellCount === 0 && info.isFormula) S.tab = "prec";
         renderTabs();
@@ -849,8 +877,77 @@
     }
   }
 
+  // ---------- editing a formula (only when you click Aplicar) ----------
+  S.undo = [];
+  function openEditor(selectRef) {
+    var info = S.level && S.level.info;
+    if (!info || !info.isFormula) return;
+    $("editPane").classList.remove("hidden");
+    $("formulaBox").classList.add("hidden");
+    $("btnEdit").classList.add("hidden");
+    $("editBefore").textContent = info.formulaLocal;
+    var box = $("editBox");
+    box.value = info.formulaLocal;
+    box.focus();
+    if (selectRef) {
+      // select the clicked reference inside the text, so typing replaces it
+      var toks = F.tokenize(info.formulaLocal).filter(function (t) { return t.type === "ref"; });
+      var want = selectRef.toUpperCase();
+      var hit = toks.filter(function (t) { return ((t.sheet ? t.sheet + "!" : "") + t.address.replace(/\$/g, "")).toUpperCase() === want || t.address.replace(/\$/g, "").toUpperCase() === want; })[0];
+      if (hit) box.setSelectionRange(hit.start, hit.end);
+    }
+    $("editMsg").textContent = "";
+  }
+  function closeEditor() {
+    $("editPane").classList.add("hidden");
+    $("formulaBox").classList.remove("hidden");
+    var info = S.level && S.level.info;
+    $("btnEdit").classList.toggle("hidden", !(info && info.isFormula));
+  }
+  function writeFormula(ref, local) {
+    return Excel.run(function (ctx) {
+      var r = ctx.workbook.worksheets.getItem(ref.sheet).getRange(ref.address);
+      r.formulasLocal = [[local]];
+      r.load("text");
+      return ctx.sync().then(function () { return r.text[0][0]; });
+    });
+  }
+  function applyEdit() {
+    var info = S.level && S.level.info;
+    if (!info) return;
+    var next = $("editBox").value.trim();
+    if (!next) return;
+    if (next.charAt(0) !== "=") next = "=" + next;
+    if (next === info.formulaLocal) { closeEditor(); return; }
+    var ref = { sheet: info.sheet, address: info.address };
+    var before = { formula: info.formulaLocal, text: info.text };
+    busy(true);
+    writeFormula(ref, next).then(function (newText) {
+      S.undo.push({ ref: ref, formula: before.formula });
+      $("btnUndo").classList.remove("hidden");
+      $("btnUndo").title = "Voltar " + fullLabel(ref) + " para " + before.formula;
+      closeEditor();
+      S.lastEditMsg = "Fórmula de " + fullLabel(ref) + " alterada. Valor: " + before.text + " → " + newText + ". Para voltar, use \"Desfazer alteração\".";
+      loadLevel();
+    }).catch(function (e) {
+      $("editMsg").textContent = "O Excel não aceitou essa fórmula, e nada foi alterado. Confira a escrita (funções e separadores como na barra de fórmulas). Detalhe: " + ((e && (e.message || e.code)) || e);
+    }).then(function () { busy(false); });
+  }
+  function undoEdit() {
+    var last = S.undo.pop();
+    if (!last) return;
+    busy(true);
+    writeFormula(last.ref, last.formula).then(function () {
+      S.lastEditMsg = "Alteração desfeita: " + fullLabel(last.ref) + " voltou para " + last.formula + ".";
+      if (!S.undo.length) $("btnUndo").classList.add("hidden");
+      loadLevel();
+    }).catch(function (e) { showMsg(friendlyError(e), true); }).then(function () { busy(false); });
+  }
+
   // ---------- cell card ----------
   function renderCard(info) {
+    closeEditor();
+    $("btnEdit").classList.toggle("hidden", !info.isFormula);
     var a = $("cellAddr");
     a.textContent = fullLabel(info);
     a.onclick = function (e) { e.preventDefault(); goTo(info); };
@@ -874,6 +971,8 @@
           span.className = "tok-ref " + colorOf[k];
           span.title = "Selecionar " + fullLabel(ref);
           span.onclick = function () { goTo(ref); };
+          span.ondblclick = function () { openEditor(t.address.replace(/\$/g, "")); };
+          span.title = "Clique: selecionar " + fullLabel(ref) + ". Duplo clique: editar esta referência.";
         } else if (t.type === "name") span.className = "tok-name";
         else if (t.type === "func") span.className = "tok-func" + (an.dynamic.indexOf(t.name) >= 0 ? " tok-dyn" : "");
         else if (t.type === "string") span.className = "tok-string";
