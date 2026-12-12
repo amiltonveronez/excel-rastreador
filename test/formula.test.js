@@ -36,3 +36,30 @@ assert.ok(lines.length > 1);
 assert.strictEqual(lines.map(l => l.tokens.map(t => t.text).join("")).join(""), "=IF(SUM(Receita!C5:C10)>Premissas!B3,ROUND(DRE!B12*(1-TaxRate),2),0)");
 
 console.log("All formula tests passed.");
+
+// ---- parser (v3) ----
+function show(n) {
+  switch (n.type) {
+    case "func": return n.name + "(" + n.args.map(show).join(",") + ")";
+    case "bin": return "[" + show(n.left) + n.op + show(n.right) + "]";
+    case "un": return n.op + show(n.arg);
+    case "pct": return show(n.arg) + "%";
+    case "paren": return "(" + show(n.inner) + ")";
+    case "range": return show(n.left) + ":" + show(n.right);
+    case "ref": return n.tok.text;
+    case "name": return n.tok.text;
+    case "empty": return "_";
+    case "other": return "?";
+    default: return String(n.value);
+  }
+}
+const f1 = "=IF(B10>0,ROUND(AVERAGE(B8:D8)*(1+DRE!D12-DRE!B12),1),0)";
+assert.strictEqual(show(F.parse(f1)), "IF([B10>0],ROUND([AVERAGE(B8:D8)*([[1+DRE!D12]-DRE!B12])],1),0)");
+assert.strictEqual(show(F.parse("=-2^2+3*4%")), "[[-2^2]+[3*0.04]]");
+assert.strictEqual(show(F.parse("=A1&\"x\"=B1")), "[[A1&x]=B1]");
+assert.strictEqual(show(F.parse("=SUM(A1:INDEX(B:B,3))")), "SUM(A1:INDEX(B:B,3))");
+assert.strictEqual(show(F.parse("=IF(A1,,1)")), "IF(A1,_,1)");
+assert.strictEqual(show(F.parse("=TODAY()")), "TODAY()");
+assert.strictEqual(F.nodeText(f1, F.parse(f1).args[1]), "ROUND(AVERAGE(B8:D8)*(1+DRE!D12-DRE!B12);1)");
+assert.strictEqual(F.parse("=SUM(1,2").type, "func"); // unbalanced does not throw
+console.log("All parser tests passed.");

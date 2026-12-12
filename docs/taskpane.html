@@ -29,10 +29,6 @@
       </div>
       <div id="formulaBox" class="formula-box"></div>
       <div id="hints" class="hints"></div>
-      <details id="refsCard" open>
-        <summary>Composição da fórmula</summary>
-        <table class="refs"><tbody id="refsBody"></tbody></table>
-      </details>
     </section>
 
     <section class="card explorer">
@@ -46,14 +42,15 @@
     </section>
 
     <p class="foot">
-      <b>Clique</b> leva até a célula. <b>›</b> ou duplo clique entra no próximo nível. Na trilha acima, clique para voltar.<br>
-      <b>Teclado</b> (com o painel em foco): ↑ ↓ escolhem, → entra, ← volta, Enter vai até a célula, Tab troca a aba.
+      <b>De onde vem</b> segue a fórmula: ▸ abre cada parte, com o resultado ao lado. <b>›</b> entra na célula (ela passa a ser a analisada). A trilha no topo leva de volta.<br>
+      <b>Teclado</b> (clique no painel antes): ↑ ↓ escolhem (o Excel acompanha), → abre ou entra, ← fecha ou volta, Enter seleciona no Excel, Tab troca a aba.
     </p>
   </main>
 
   <div id="loading" class="loading hidden">Carregando…</div>
 
   <script src="formula.js"></script>
+  <script src="evaluator.js"></script>
   <script src="taskpane.js"></script>
 </body>
 </html>

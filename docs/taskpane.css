@@ -82,3 +82,14 @@ table.refs .go:hover { background: #dcebff; }
 .preview { margin-top: 6px; font-family: Consolas, monospace; font-size: 11.5px; color: #555; background: #fafafa; border-radius: 4px; padding: 4px 6px; word-break: break-word; }
 .preview:empty { display: none; }
 .foot { color: #777; font-size: 11.5px; margin: 10px 0 0; line-height: 1.5; }
+
+/* v3: formula tree */
+.formula-box { white-space: normal; }
+.trow { gap: 4px; }
+.trow .tg { width: 14px; flex: none; text-align: center; color: #555; cursor: pointer; user-select: none; }
+.trow .x { flex: 1 1 auto; min-width: 0; font-family: Consolas, monospace; font-size: 12px; color: #1f1f1f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trow.root .x { font-weight: 600; }
+.trow .x.dyn { background: #fde7e9; }
+.trow .f { flex: 0 1 auto; max-width: 35%; }
+.trow .v { font-weight: 600; }
+.trow.note .f { color: #888; font-style: italic; max-width: none; }

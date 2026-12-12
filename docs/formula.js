@@ -339,7 +339,104 @@
     return lines;
   }
 
+  /**
+   * Builds a tree (AST) of a formula, following Excel's operator precedence.
+   * Node: {type, start, end, ...}. Types:
+   *   num, str, bool, err, ref, name, other (leaves)
+   *   func {name, args[]}, bin {op, left, right}, un {op, arg}, pct {arg}, paren {inner}, range {left, right}
+   * start/end are positions in the original formula text (to show each piece as written).
+   * Never throws: on anything unexpected it returns a node of type "other" for the rest.
+   */
+  function parse(formula) {
+    var s = String(formula || "");
+    var toks = tokenize(s).filter(function (t) { return t.type !== "space"; });
+    var p = 0;
+    if (toks[0] && toks[0].type === "op" && toks[0].text === "=" && toks[0].start === 0) p = 1;
+    function peek() { return toks[p]; }
+    function isOp(t, list) { return t && t.type === "op" && list.indexOf(t.text) >= 0; }
+
+    var LEVELS = [["=", "<>", "<", ">", "<=", ">="], ["&"], ["+", "-"], ["*", "/"], ["^"]];
+    function binLevel(i) {
+      if (i >= LEVELS.length) return unary();
+      var left = binLevel(i + 1);
+      while (isOp(peek(), LEVELS[i])) {
+        var op = toks[p++].text;
+        var right = binLevel(i + 1);
+        left = { type: "bin", op: op, left: left, right: right, start: left.start, end: right.end };
+      }
+      return left;
+    }
+    function unary() {
+      var t = peek();
+      if (isOp(t, ["-", "+", "@"])) {
+        p++;
+        var arg = unary();
+        if (t.text === "@") { arg.start = t.start; return arg; }
+        return { type: "un", op: t.text, arg: arg, start: t.start, end: arg.end };
+      }
+      return postfix();
+    }
+    function postfix() {
+      var n = primary();
+      for (;;) {
+        var t = peek();
+        if (isOp(t, ["%"])) { p++; n = { type: "pct", arg: n, start: n.start, end: t.end }; continue; }
+        if (isOp(t, [":"])) { p++; var r = primary(); n = { type: "range", left: n, right: r, start: n.start, end: r.end }; continue; }
+        return n;
+      }
+    }
+    function primary() {
+      var t = peek();
+      if (!t) return { type: "other", start: s.length, end: s.length };
+      p++;
+      switch (t.type) {
+        case "number": return { type: "num", value: parseFloat(t.text) / (/%$/.test(t.text) ? 100 : 1), start: t.start, end: t.end };
+        case "string": return { type: "str", value: t.text.slice(1, -1).replace(/""/g, '"'), start: t.start, end: t.end };
+        case "bool": return { type: "bool", value: t.text.toUpperCase() === "TRUE", start: t.start, end: t.end };
+        case "error": return { type: "err", value: t.text.toUpperCase(), start: t.start, end: t.end };
+        case "ref": return { type: "ref", tok: t, start: t.start, end: t.end };
+        case "name": return { type: "name", tok: t, start: t.start, end: t.end };
+        case "func": {
+          var args = [];
+          if (peek() && peek().type === "open") p++;
+          if (peek() && peek().type === "close") { var c0 = toks[p++]; return { type: "func", name: t.name, args: args, start: t.start, end: c0.end }; }
+          for (;;) {
+            var nt = peek();
+            if (!nt) break;
+            if (nt.type === "sep" || nt.type === "close") {
+              args.push({ type: "empty", start: nt.start, end: nt.start });
+            } else {
+              args.push(binLevel(0));
+            }
+            var after = peek();
+            if (after && after.type === "sep") { p++; continue; }
+            if (after && after.type === "close") { p++; return { type: "func", name: t.name, args: args, start: t.start, end: after.end }; }
+            break;
+          }
+          return { type: "func", name: t.name, args: args, start: t.start, end: s.length, broken: true };
+        }
+        case "open": {
+          var inner = binLevel(0);
+          var cl = peek();
+          if (cl && cl.type === "close") p++;
+          return { type: "paren", inner: inner, start: t.start, end: cl ? cl.end : s.length };
+        }
+        default:
+          return { type: "other", text: t.text, start: t.start, end: t.end };
+      }
+    }
+    var root = binLevel(0);
+    if (p < toks.length) root = { type: "other", start: root.start, end: s.length, partial: root };
+    return root;
+  }
+
+  /** Text of a node as written in the formula, with ";" separators. */
+  function nodeText(formula, node) {
+    return toSemicolons(String(formula).slice(node.start, node.end));
+  }
+
   var api = {
+    parse: parse, nodeText: nodeText,
     tokenize: tokenize, toSemicolons: toSemicolons, displayText: displayText, analyze: analyze,
     splitAddressList: splitAddressList, parseFullAddress: parseFullAddress, expandRange: expandRange,
     quoteSheet: quoteSheet, unquoteSheet: unquoteSheet, layout: layout, isValidCell: isValidCell

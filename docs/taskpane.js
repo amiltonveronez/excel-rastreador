@@ -1,48 +1,62 @@
 /*
- * taskpane.js: the side panel of the "Rastreador de Fórmulas" add-in (version 2).
+ * taskpane.js: the side panel of the "Rastreador de Fórmulas" add-in (version 3).
  * Reads the workbook through the official Excel JavaScript API (Office.js).
- * It never sends workbook data anywhere: no network calls besides loading office.js.
+ * It never writes to the workbook and never sends its data anywhere.
  *
- * Model: a "path" (breadcrumb) of cells you walked through. The last cell of the path
- * is the cell being analyzed. The list shows ONE level: its direct precedents
- * ("De onde vem") or direct dependents ("Para onde vai"), one cell per row.
+ * Model:
+ * - S.path (breadcrumb): cells walked through; the last one is the cell being analyzed.
+ * - "De onde vem": a tree that follows the formula (function > arguments > references),
+ *   with the result of every piece.
+ * - "Para onde vai": list of the cells that use the analyzed cell (one per row).
+ * - Moving the highlight (mouse or arrows) also selects the matching cells in Excel.
  */
 (function () {
   "use strict";
-  var F = window.FormulaParser;
-  var PAGE = 50;              // rows shown before "Mostrar mais"
-  var MAX_EXPAND = 2000;      // cells listed for one range
-  var MAX_INFO = 1000;        // cells whose formula/value are loaded per level
-  var FILTER_FROM = 15;       // show the filter box from this many cells
+  var F = window.FormulaParser, E = window.FormulaEvaluator;
+  var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
+  var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
+  var MAX_INDENT = 7;
 
   var S = {
-    path: [], tab: "prec", follow: false, hasDeps: false, suppressUntil: 0,
-    selTimer: null, busy: 0, level: null, limit: PAGE, sel: -1, filter: "",
-    renderId: 0, colorOf: {}
+    path: [], tab: "prec", follow: false, hasDeps: false, suppressUntil: 0, selTimer: null, syncTimer: null,
+    busy: 0, level: null, limit: PAGE, sel: -1, filter: "", renderId: 0, rows: [],
+    dec: null, grp: null, fnMap: null
   };
 
   // ---------- helpers ----------
   function $(id) { return document.getElementById(id); }
   function key(ref) { return ref.sheet + "!" + ref.address; }
   function cur() { return S.path[S.path.length - 1]; }
-  function label(ref, currentSheet) {
-    return (ref.sheet === currentSheet ? "" : F.quoteSheet(ref.sheet) + "!") + ref.address;
-  }
+  function label(ref, sheet) { return (ref.sheet === sheet ? "" : F.quoteSheet(ref.sheet) + "!") + ref.address; }
   function fullLabel(ref) { return F.quoteSheet(ref.sheet) + "!" + ref.address; }
-  function fmtNum(n) {
-    if (typeof n !== "number" || !isFinite(n)) return String(n);
-    return n.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  }
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function showMsg(text, isErr) { var m = $("msg"); m.textContent = text; m.className = "msg" + (isErr ? " err" : ""); }
   function hideMsg() { $("msg").className = "msg hidden"; }
   function busy(on) { S.busy += on ? 1 : -1; $("loading").classList.toggle("hidden", S.busy <= 0); }
   function friendlyError(e) { return "Algo deu errado ao ler a planilha: " + ((e && (e.message || e.code)) || String(e)); }
+
+  /** Number in the computer's format (decimal and thousands separators from Excel/Windows). */
+  function fmtNum(n) {
+    if (typeof n !== "number" || !isFinite(n)) return String(n);
+    var a = Math.abs(n), dec = a >= 1000 ? 2 : a >= 1 ? 4 : 6;
+    var s = Math.abs(Number(n.toPrecision(15))).toFixed(dec);
+    if (s.indexOf(".") >= 0) s = s.replace(/0+$/, "").replace(/\.$/, "");
+    var parts = s.split(".");
+    var ds = S.dec || ",", gs = S.grp || ".";
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, gs);
+    return (n < 0 ? "-" : "") + parts[0] + (parts[1] ? ds + parts[1] : "");
+  }
+  function fmtRes(r) {
+    if (!r) return "";
+    switch (r.t) {
+      case "num": return fmtNum(r.v);
+      case "str": return "\"" + r.v + "\"";
+      case "bool": return r.v ? "TRUE" : "FALSE";
+      case "err": return r.v;
+      case "empty": return "(vazio)";
+      default: return "—";
+    }
+  }
 
   // ---------- startup ----------
   Office.onReady(function (info) {
@@ -62,8 +76,23 @@
       ctx.workbook.onSelectionChanged.add(onSelectionChanged);
       return ctx.sync();
     }).catch(function () { /* optional */ });
-    analyzeSelection();
+    loadCulture().then(analyzeSelection);
   });
+
+  function loadCulture() {
+    var fallback = function () {
+      try {
+        var parts = new Intl.NumberFormat(navigator.language).formatToParts(12345.6);
+        parts.forEach(function (p) { if (p.type === "decimal") S.dec = p.value; if (p.type === "group") S.grp = p.value; });
+      } catch (e) { /* keep defaults */ }
+    };
+    if (!Office.context.requirements.isSetSupported("ExcelApi", "1.11")) { fallback(); return Promise.resolve(); }
+    return Excel.run(function (ctx) {
+      var nf = ctx.application.cultureInfo.numberFormat;
+      nf.load("numberDecimalSeparator,numberGroupSeparator");
+      return ctx.sync().then(function () { S.dec = nf.numberDecimalSeparator; S.grp = nf.numberGroupSeparator; });
+    }).catch(fallback);
+  }
 
   function onSelectionChanged() {
     if (!S.follow || Date.now() < S.suppressUntil) return;
@@ -97,7 +126,7 @@
       var extra = [];
       return ctx.sync().then(function () {
         ranges.forEach(function (r, i) {
-          if (r.cellCount === 1) r.load("formulas,text,valueTypes");
+          if (r.cellCount === 1) r.load("formulas,text,values,valueTypes");
           else {
             var sum = ctx.workbook.functions.sum(r); sum.load("value,error");
             var cnt = ctx.workbook.functions.count(r); cnt.load("value,error");
@@ -115,6 +144,7 @@
             info.isFormula = typeof f === "string" && f.charAt(0) === "=";
             info.formula = info.isFormula ? f : null;
             info.text = r.text[0][0];
+            info.value = r.values[0][0];
             info.valueType = r.valueTypes[0][0];
           } else {
             var x = extra[i];
@@ -179,21 +209,61 @@
     });
   }
 
-  function goTo(ref) {
+  /** Lets Excel compute one function, e.g. ROUND or AVERAGE, through Office.js "functions". */
+  function callExcel(name, args) {
+    return Excel.run(function (ctx) {
+      var fns = ctx.workbook.functions;
+      if (!S.fnMap) {
+        S.fnMap = {};
+        for (var o = fns; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
+          Object.getOwnPropertyNames(o).forEach(function (k) {
+            if (k !== "constructor" && k.charAt(0) !== "_" && typeof fns[k] === "function") S.fnMap[k.toLowerCase()] = k;
+          });
+        }
+        for (var k2 in fns) { if (typeof fns[k2] === "function" && k2.charAt(0) !== "_") S.fnMap[k2.toLowerCase()] = k2; }
+      }
+      var method = S.fnMap[name.toLowerCase().replace(/\./g, "_")];
+      if (!method || ["load", "tojson", "track", "untrack", "set"].indexOf(method.toLowerCase()) >= 0) return { t: "unknown" };
+      var real = args.map(function (a) {
+        return a.range ? ctx.workbook.worksheets.getItem(a.range.sheet).getRange(a.range.address) : a.value;
+      });
+      var res = fns[method].apply(fns, real);
+      res.load("value,error");
+      return ctx.sync().then(function () {
+        if (res.error) return { t: "err", v: res.error };
+        var v = res.value;
+        if (typeof v === "number") return { t: "num", v: v };
+        if (typeof v === "string") return { t: "str", v: v };
+        if (typeof v === "boolean") return { t: "bool", v: v };
+        return { t: "unknown" };
+      });
+    });
+  }
+
+  /** Selects one or more ranges in Excel (those on the first sheet involved). */
+  function goTo(refs) {
+    if (!refs) return Promise.resolve();
+    if (!Array.isArray(refs)) refs = [refs];
+    if (!refs.length) return Promise.resolve();
+    var sheet = refs[0].sheet;
+    var addrs = [], seen = {};
+    refs.forEach(function (r) { if (r.sheet === sheet && !seen[r.address]) { seen[r.address] = 1; addrs.push(r.address); } });
     S.suppressUntil = Date.now() + 1200;
     return Excel.run(function (ctx) {
-      var ws = ctx.workbook.worksheets.getItem(ref.sheet);
+      var ws = ctx.workbook.worksheets.getItem(sheet);
       ws.activate();
-      ws.getRange(ref.address).select();
+      if (addrs.length === 1) ws.getRange(addrs[0]).select();
+      else ws.getRanges(addrs.join(",")).select();
       return ctx.sync();
     }).catch(function (e) { showMsg(friendlyError(e), true); });
   }
+  function syncSoon(refs) {
+    clearTimeout(S.syncTimer);
+    S.syncTimer = setTimeout(function () { goTo(refs); }, SYNC_DELAY);
+  }
 
   // ---------- navigation ----------
-  function drill(ref) {
-    S.path.push({ sheet: ref.sheet, address: ref.address });
-    loadLevel();
-  }
+  function drill(ref) { S.path.push({ sheet: ref.sheet, address: ref.address }); loadLevel(); }
   function upTo(index) {
     if (index < 0 || index >= S.path.length - 1) return;
     var leaving = S.path[index + 1];
@@ -204,10 +274,9 @@
     if (tab === "dep" && !S.hasDeps) return;
     S.tab = tab; S.limit = PAGE; S.sel = -1; S.filter = ""; $("filter").value = "";
     renderTabs(); renderList();
-    if (S.rowsVisible && S.rowsVisible.length) select(0, false);
+    if (S.rows.length) select(0, false);
   }
 
-  /** Loads the current cell (last of the path): its card and both lists. */
   function loadLevel(focusRef) {
     var ref = cur();
     if (!ref) return;
@@ -215,63 +284,248 @@
     hideMsg(); busy(true);
     S.limit = PAGE; S.sel = -1; S.filter = ""; $("filter").value = "";
     renderCrumbs();
-    var infoP = fetchInfos([ref]);
-    var precP = fetchLinks(ref, "prec");
-    var depP = fetchLinks(ref, "dep");
-    Promise.all([infoP, precP, depP]).then(function (res) {
+    Promise.all([fetchInfos([ref]), fetchLinks(ref, "prec"), fetchLinks(ref, "dep")]).then(function (res) {
       if (myId !== S.renderId) return;
       var info = res[0][0];
-      var prec = buildRows(res[1], ref.sheet), dep = buildRows(res[2], ref.sheet);
-      var toLoad = prec.infoRefs.concat(dep.infoRefs).slice(0, MAX_INFO);
-      return fetchInfos(toLoad).then(function (infos) {
+      var dep = buildRows(res[2], ref.sheet);
+      return Promise.all([
+        buildTree(info, res[1]),
+        fetchInfos(dep.infoRefs.slice(0, MAX_INFO))
+      ]).then(function (x) {
         if (myId !== S.renderId) return;
         var map = {};
-        infos.forEach(function (i) { map[key(i)] = i; });
-        S.level = { info: info, prec: prec, dep: dep, infoMap: map };
+        x[1].forEach(function (i) { map[key(i)] = i; });
+        S.level = { info: info, tree: x[0], dep: dep, infoMap: map, precCount: x[0] ? x[0].precCount : 0 };
         $("main").classList.remove("hidden");
         renderCard(info);
-        // A cell without formula has no precedents: open "Para onde vai" directly.
-        if (S.tab === "prec" && prec.cellCount === 0 && dep.cellCount > 0) S.tab = "dep";
-        else if (S.tab === "dep" && dep.cellCount === 0 && prec.cellCount > 0) S.tab = "prec";
+        if (S.tab === "prec" && !info.isFormula && dep.cellCount > 0) S.tab = "dep";
+        else if (S.tab === "dep" && dep.cellCount === 0 && info.isFormula) S.tab = "prec";
         renderTabs();
         renderList();
         var idx = 0;
-        if (focusRef) {
-          S.rowsVisible.forEach(function (r, i) { if (r.ref && key(r.ref) === key(focusRef)) idx = i; });
-        }
-        if (S.rowsVisible.length) select(idx, false);
-        return renderComposition(info, myId);
+        if (focusRef) S.rows.forEach(function (r, i) { if (r.ref && key(r.ref) === key(focusRef)) idx = i; });
+        if (S.rows.length) select(idx, false);
       });
     }).catch(function (e) { showMsg(friendlyError(e), true); })
       .then(function () { busy(false); });
   }
 
-  /** Turns Excel's list of areas into rows: one row per cell, ranges as subtitles, grouped by sheet. */
+  // ---------- "De onde vem": the formula tree ----------
+  function walkAst(n, fn) {
+    if (!n) return;
+    fn(n);
+    ["inner", "arg", "left", "right", "partial"].forEach(function (k) { if (n[k]) walkAst(n[k], fn); });
+    if (n.args) n.args.forEach(function (a) { walkAst(a, fn); });
+  }
+
+  /** Builds the tree of the analyzed cell's formula and computes every piece. Null when no formula. */
+  function buildTree(info, precAreas) {
+    if (!info.isFormula) return Promise.resolve(null);
+    var formula = info.formula, sheet = info.sheet;
+    var ast = F.parse(formula);
+    var refToks = [], nameToks = [];
+    walkAst(ast, function (n) {
+      if (n.type === "ref") refToks.push(n.tok);
+      if (n.type === "name") nameToks.push(n.tok);
+    });
+    function refOf(tok) {
+      var addr = tok.address.replace(/\$/g, "").toUpperCase();
+      var ex = F.expandRange(addr, 1);
+      return { sheet: tok.sheet || sheet, address: addr, cells: ex ? ex.total : null };
+    }
+    var seenNames = {};
+    var uniqueNames = nameToks.filter(function (t) { var k = t.name.toUpperCase(); if (seenNames[k]) return false; seenNames[k] = 1; return true; });
+
+    return resolveNames(uniqueNames, sheet).then(function (resolved) {
+      var nameMap = {};
+      resolved.forEach(function (r) { nameMap[r.token.name.toUpperCase()] = r; });
+      var refList = [], seen = {};
+      refToks.forEach(function (t) { var r = refOf(t); if (!seen[key(r)]) { seen[key(r)] = 1; refList.push({ sheet: r.sheet, address: r.address }); } });
+      resolved.forEach(function (r) { if (r.ref && !seen[key(r.ref)]) { seen[key(r.ref)] = 1; refList.push(r.ref); } });
+      return fetchInfos(refList).then(function (infos) {
+        var infoMap = {};
+        infos.forEach(function (i) { infoMap[key(i)] = i; });
+        var env = {
+          rangeOf: function (tok) {
+            var r = refOf(tok), inf = infoMap[key(r)];
+            return { sheet: r.sheet, address: r.address, cells: inf ? inf.cells : (r.cells || 2) };
+          },
+          cell: function (tok) { return Promise.resolve(cellRes(infoMap[key(refOf(tok))])); },
+          name: function (tok) {
+            var n = nameMap[tok.name.toUpperCase()];
+            if (!n || !n.exists) return Promise.resolve({ t: "err", v: "#NAME?" });
+            if (n.ref) {
+              var inf = infoMap[key(n.ref)];
+              if (inf && inf.cells === 1) return Promise.resolve(cellRes(inf));
+              return Promise.resolve({ t: "range", ref: n.ref });
+            }
+            return Promise.resolve(typeof n.value === "number" ? { t: "num", v: n.value } : { t: "unknown" });
+          },
+          callExcel: callExcel
+        };
+        return E.evaluate(ast, env).catch(function () { return null; }).then(function () {
+          var C = { formula: formula, sheet: sheet, infoMap: infoMap, nameMap: nameMap, refOf: refOf };
+          var root = makeNode(ast, null, 0, C);
+          root.isRoot = true;
+          root.text = F.toSemicolons(formula).replace(/^=/, "");
+          root.resText = info.text;
+          root.expanded = true;
+          return childrenOf(root).then(function () {
+            // Cells Excel reports as precedents but that are not written in the formula
+            var covered = {};
+            refList.forEach(function (r) {
+              var ex = F.expandRange(r.address, MAX_EXPAND);
+              if (ex) ex.cells.forEach(function (c) { covered[r.sheet + "!" + c] = 1; });
+              else covered[key(r)] = 1;
+            });
+            var extra = [], precCount = 0;
+            precAreas.forEach(function (a) {
+              var ex = F.expandRange(a.address, MAX_EXPAND);
+              precCount += ex ? ex.total : 1;
+              (ex ? ex.cells : [a.address]).forEach(function (c) {
+                if (!covered[a.sheet + "!" + c] && !covered[key(a)]) extra.push({ sheet: a.sheet, address: c });
+              });
+            });
+            return { root: root, precCount: precCount, extra: extra };
+          });
+        });
+      });
+    });
+  }
+
+  function cellRes(inf) {
+    if (!inf) return { t: "unknown" };
+    switch (inf.valueType) {
+      case "Double": return { t: "num", v: inf.value };
+      case "String": return { t: "str", v: inf.value };
+      case "Boolean": return { t: "bool", v: inf.value };
+      case "Error": return { t: "err", v: inf.text };
+      case "Empty": return { t: "empty" };
+      default: return { t: "unknown" };
+    }
+  }
+
+  function unwrap(n) { while (n && n.type === "paren") n = n.inner; return n; }
+
+  /** Wraps an AST node for display: text, result, children, references to select in Excel. */
+  function makeNode(ast, parent, depth, C) {
+    var node = { ast: ast, parent: parent, depth: depth, expanded: false, C: C };
+    node.text = F.nodeText(C.formula, ast);
+    node.refs = collectRefs(ast, C);
+    var core = unwrap(ast);
+    node.kind = core.type;
+    if (core.type === "ref") {
+      var r = C.refOf(core.tok), inf = C.infoMap[key(r)];
+      var single = inf ? inf.cells === 1 : r.cells === 1;
+      node.cellRef = single ? { sheet: r.sheet, address: r.address } : null;
+      node.rangeRef = single ? null : { sheet: r.sheet, address: r.address };
+      node.info = inf;
+      node.resText = inf ? describe(inf) : fmtRes(ast.res);
+      if (single && inf && inf.isFormula) node.formulaHint = F.toSemicolons(inf.formula);
+    } else if (core.type === "name") {
+      var nm = C.nameMap[core.tok.name.toUpperCase()];
+      if (nm && nm.ref) {
+        var inf2 = C.infoMap[key(nm.ref)];
+        node.resText = inf2 ? describe(inf2) : fmtRes(ast.res);
+        node.nameTarget = nm.ref;
+      } else node.resText = nm && nm.exists ? "constante: " + (nm.formula || nm.value) : "nome não encontrado (#NAME?)";
+    } else {
+      node.resText = fmtRes(ast.res);
+    }
+    if (core.type === "func" && (core.name === "INDIRECT" || core.name === "OFFSET")) node.dynamic = true;
+    if (core.type === "empty") { node.text = "(vazio)"; node.resText = ""; }
+    node.childAsts = childAsts(core);
+    node.expandable = node.childAsts.length > 0 || !!node.rangeRef || !!node.nameTarget;
+    return node;
+  }
+
+  function childAsts(n) {
+    switch (n.type) {
+      case "func": return n.args;
+      case "un": case "pct": return [n.arg];
+      case "range": return [n.left, n.right];
+      case "bin": {
+        // a+b+c shows as three children instead of nested pairs
+        var out = [];
+        (function flat(x) {
+          if (x.type === "bin" && x.op === n.op) { flat(x.left); out.push(x.right); }
+          else out.push(x);
+        })(n);
+        return out;
+      }
+      case "other": return n.partial ? [n.partial] : [];
+      default: return [];
+    }
+  }
+
+  function collectRefs(ast, C) {
+    var out = [];
+    walkAst(ast, function (n) {
+      if (n.type === "ref") { var r = C.refOf(n.tok); out.push({ sheet: r.sheet, address: r.address }); }
+      if (n.type === "name") { var nm = C.nameMap[n.tok.name.toUpperCase()]; if (nm && nm.ref) out.push(nm.ref); }
+    });
+    return out;
+  }
+
+  /** Children of a tree node (computed when it is opened). */
+  function childrenOf(node) {
+    if (node.children) return Promise.resolve(node.children);
+    if (node.kind === "extra") {
+      return fetchInfos(node.refs.slice(0, MAX_CHILD_CELLS)).then(function (infos) {
+        node.children = infos.map(function (inf) { return cellNode(inf, node); });
+        return node.children;
+      });
+    }
+    var C = node.C;
+    if (node.childAsts && node.childAsts.length) {
+      node.children = node.childAsts.map(function (a) { return makeNode(a, node, node.depth + 1, C); });
+      return Promise.resolve(node.children);
+    }
+    var target = node.rangeRef || node.nameTarget;
+    var ex = target && F.expandRange(target.address, MAX_CHILD_CELLS);
+    if (!ex) { node.children = []; return Promise.resolve([]); }
+    var cells = ex.cells.map(function (c) { return { sheet: target.sheet, address: c }; });
+    return fetchInfos(cells).then(function (infos) {
+      node.children = infos.map(function (inf) { return cellNode(inf, node); });
+      if (ex.total > ex.cells.length) node.children.push({ note: "… e mais " + fmtNum(ex.total - ex.cells.length) + " células (não listadas)", depth: node.depth + 1, parent: node, refs: [] });
+      return node.children;
+    });
+  }
+
+  function cellNode(inf, parent) {
+    var r = { sheet: inf.sheet, address: inf.address };
+    return {
+      parent: parent, depth: parent.depth + 1, text: label(r, cur().sheet), resText: describe(inf),
+      formulaHint: inf.isFormula ? F.toSemicolons(inf.formula) : "", info: inf, cellRef: r, refs: [r],
+      kind: "ref", childAsts: [], expandable: false
+    };
+  }
+
+  function describe(info) {
+    if (!info) return "";
+    if (info.cells === 1) return info.text === "" ? "(vazia)" : info.text;
+    var parts = [fmtNum(info.cells) + " células"];
+    if (info.count) parts.push("soma " + fmtNum(info.sum));
+    else if (info.countA) parts.push(fmtNum(info.countA) + " preenchidas");
+    return parts.join(" · ");
+  }
+
+  // ---------- "Para onde vai": list ----------
   function buildRows(areas, currentSheet) {
     var bySheet = {}, order = [];
-    areas.forEach(function (a) {
-      if (!bySheet[a.sheet]) { bySheet[a.sheet] = []; order.push(a.sheet); }
-      bySheet[a.sheet].push(a);
-    });
+    areas.forEach(function (a) { if (!bySheet[a.sheet]) { bySheet[a.sheet] = []; order.push(a.sheet); } bySheet[a.sheet].push(a); });
     order.sort(function (x, y) { return (x === currentSheet ? -1 : 0) - (y === currentSheet ? -1 : 0); });
     var rows = [], infoRefs = [], cellCount = 0;
     order.forEach(function (sheet) {
       var sheetRows = [], sheetCells = 0;
       bySheet[sheet].forEach(function (a) {
         var ex = F.expandRange(a.address, MAX_EXPAND);
-        if (ex && ex.total === 1) {
-          sheetRows.push({ kind: "cell", ref: a });
-          infoRefs.push(a); sheetCells++;
-        } else {
+        if (ex && ex.total === 1) { sheetRows.push({ kind: "cell", ref: a }); infoRefs.push(a); sheetCells++; }
+        else {
           var g = { kind: "group", ref: a, total: ex ? ex.total : null, listed: ex ? ex.cells.length : 0 };
-          sheetRows.push(g);
-          infoRefs.push(a);
+          sheetRows.push(g); infoRefs.push(a);
           if (ex) {
-            ex.cells.forEach(function (c) {
-              var r = { sheet: sheet, address: c };
-              sheetRows.push({ kind: "cell", ref: r, inGroup: g });
-              infoRefs.push(r);
-            });
+            ex.cells.forEach(function (c) { var r = { sheet: sheet, address: c }; sheetRows.push({ kind: "cell", ref: r, inGroup: g }); infoRefs.push(r); });
             sheetCells += ex.total;
           }
         }
@@ -287,7 +541,6 @@
   function renderCrumbs() {
     var nav = $("crumbs");
     nav.innerHTML = "";
-    var firstSheet = S.path[0] && S.path[0].sheet;
     S.path.forEach(function (ref, i) {
       if (i > 0) nav.appendChild(el("span", "sep", "›"));
       var isCur = i === S.path.length - 1;
@@ -296,7 +549,6 @@
       if (!isCur) b.onclick = function () { upTo(i); };
       nav.appendChild(b);
     });
-    void firstSheet;
   }
 
   function renderTabs() {
@@ -304,17 +556,144 @@
     $("tabPrec").classList.toggle("active", S.tab === "prec");
     $("tabDep").classList.toggle("active", S.tab === "dep");
     $("tabDep").disabled = !S.hasDeps;
-    $("cntPrec").textContent = L ? "(" + L.prec.cellCount + ")" : "";
-    $("cntDep").textContent = L ? (S.hasDeps ? "(" + L.dep.cellCount + ")" : "") : "";
+    $("cntPrec").textContent = L ? "(" + (L.precCount || 0) + ")" : "";
+    $("cntDep").textContent = L && S.hasDeps ? "(" + L.dep.cellCount + ")" : "";
   }
 
-  function describe(info) {
-    if (!info) return "";
-    if (info.cells === 1) return info.text === "" ? "(vazia)" : info.text;
-    var parts = [fmtNum(info.cells) + " células"];
-    if (info.count) parts.push("soma " + fmtNum(info.sum));
-    else if (info.countA) parts.push(fmtNum(info.countA) + " preenchidas");
-    return parts.join(" · ");
+  function renderList() {
+    var list = $("list");
+    list.innerHTML = "";
+    $("preview").textContent = "";
+    S.rows = [];
+    if (!S.level) return;
+    if (S.tab === "prec") renderTree(list); else renderDeps(list);
+  }
+
+  function renderTree(list) {
+    var L = S.level;
+    $("filter").classList.add("hidden");
+    if (!L.tree) {
+      list.appendChild(el("div", "empty", "Nenhuma: a célula não tem fórmula, é um valor digitado (input)."));
+      return;
+    }
+    var visible = [];
+    function walk(n) { visible.push(n); if (n.expanded && n.children) n.children.forEach(walk); }
+    walk(L.tree.root);
+    if (L.tree.extra.length) {
+      if (!L.tree.extraNode) {
+        L.tree.extraNode = { depth: 0, text: "Outras células usadas (detectadas pelo Excel)", resText: L.tree.extra.length + " células", refs: L.tree.extra, expandable: true, childAsts: [], kind: "extra" };
+      }
+      walk(L.tree.extraNode);
+    }
+    visible.forEach(function (n) { list.appendChild(treeRow(n)); });
+  }
+
+  function treeRow(n) {
+    var row = el("div", "row trow" + (n.isRoot ? " root" : "") + (n.note ? " note" : ""));
+    row.style.paddingLeft = (4 + Math.min(n.depth, MAX_INDENT) * 14) + "px";
+    var tg = el("span", "tg", n.expandable ? (n.expanded ? "▾" : "▸") : "");
+    tg.onclick = function (e) { e.stopPropagation(); toggle(n); };
+    row.appendChild(tg);
+    if (n.note) { row.appendChild(el("span", "f", n.note)); return row; }
+    var txt = el("span", "x" + (n.dynamic ? " dyn" : ""), n.text);
+    row.title = n.text + (n.formulaHint ? "\n" + n.formulaHint : "") + (n.resText ? "\n→ " + n.resText : "");
+    row.appendChild(txt);
+    if (n.formulaHint) row.appendChild(el("span", "f", n.formulaHint));
+    var isInput = n.info && n.info.cells === 1 && !n.info.isFormula && n.info.valueType !== "Empty";
+    if (isInput) row.appendChild(el("span", "tag", "input"));
+    var cyclic = n.cellRef && S.path.some(function (p) { return key(p) === key(n.cellRef); });
+    if (cyclic) row.appendChild(el("span", "tag cyc", "já na trilha"));
+    row.appendChild(el("span", "v", n.resText));
+    var canDrill = !!(n.cellRef && !cyclic && n.info && n.info.isFormula);
+    var go = el("button", "go" + (canDrill ? "" : " off"), "›");
+    go.title = "Entrar nesta célula (ela passa a ser a célula analisada)";
+    go.onclick = function (e) { e.stopPropagation(); if (canDrill) drill(n.cellRef); };
+    row.appendChild(go);
+    addRow(row, { kind: "tree", node: n, refs: n.refs, ref: n.cellRef || (n.refs && n.refs[0]), canDrill: canDrill });
+    row.ondblclick = function () { if (canDrill) drill(n.cellRef); else toggle(n); };
+    return row;
+  }
+
+  function toggle(n) {
+    if (!n.expandable) return Promise.resolve();
+    if (n.expanded) { n.expanded = false; rerenderAt(n); return Promise.resolve(); }
+    busy(true);
+    return childrenOf(n).then(function () {
+      n.expanded = true;
+      rerenderAt(n);
+    }).catch(function (e) { showMsg(friendlyError(e), true); }).then(function () { busy(false); });
+  }
+
+  function rerenderAt(node) {
+    renderList();
+    var idx = 0;
+    S.rows.forEach(function (r, i) { if (r.node === node) idx = i; });
+    select(idx, false);
+  }
+
+  function renderDeps(list) {
+    var L = S.level, data = L.dep;
+    $("filter").classList.toggle("hidden", data.cellCount < FILTER_FROM && !S.filter);
+    if (!data.rows.length) { list.appendChild(el("div", "empty", "Nenhuma célula usa esta.")); return; }
+    var shown = 0, hidden = 0, pendingSheet = null, pendingGroup = null, curSheet = cur().sheet;
+    data.rows.forEach(function (row) {
+      if (row.kind === "sheet") { pendingSheet = row; return; }
+      var info = L.infoMap[key(row.ref)];
+      if (row.kind === "group") {
+        pendingGroup = row;
+        if (S.filter && !matches(row, info)) return;
+        flushSheet(); appendGroup(row); pendingGroup = null;
+        return;
+      }
+      if (!matches(row, info)) return;
+      if (shown >= S.limit) { hidden++; return; }
+      flushSheet();
+      if (row.inGroup && pendingGroup === row.inGroup) { appendGroup(row.inGroup); pendingGroup = null; }
+      appendCell(row, info);
+      shown++;
+    });
+    if (hidden) {
+      var more = el("button", "more", "Mostrar mais " + Math.min(PAGE, hidden) + " (restam " + hidden + ")");
+      more.onclick = function () { S.limit += PAGE; renderList(); };
+      list.appendChild(more);
+    }
+    if (!S.rows.length) list.appendChild(el("div", "empty", "Nada encontrado com esse filtro."));
+
+    function flushSheet() {
+      if (!pendingSheet) return;
+      if (data.sheets > 1 || pendingSheet.sheet !== curSheet) list.appendChild(el("div", "sheet-h", pendingSheet.sheet + " (" + pendingSheet.count + ")"));
+      pendingSheet = null;
+    }
+    function appendGroup(g) {
+      var info = L.infoMap[key(g.ref)];
+      var row = el("div", "row group");
+      row.appendChild(el("span", "a", g.ref.address));
+      row.appendChild(el("span", "f", ""));
+      var txt = g.total == null ? "intervalo inteiro (não listado)" : describe(info) || fmtNum(g.total) + " células";
+      if (g.total != null && g.listed < g.total) txt += " · listadas " + g.listed;
+      row.appendChild(el("span", "v", txt));
+      row.appendChild(el("button", "go off", "›"));
+      addRow(row, { kind: "group", ref: g.ref, refs: [g.ref], info: info });
+      list.appendChild(row);
+    }
+    function appendCell(r, info) {
+      var isInput = info && !info.isFormula && info.valueType !== "Empty";
+      var cyclic = S.path.some(function (p) { return key(p) === key(r.ref); });
+      var canDrill = !cyclic;
+      var row = el("div", "row" + (r.inGroup ? " in-group" : "") + (isInput ? " input" : ""));
+      row.appendChild(el("span", "a", r.inGroup ? r.ref.address : label(r.ref, curSheet)));
+      row.appendChild(el("span", "f", info && info.isFormula ? F.toSemicolons(info.formula) : ""));
+      if (isInput) row.appendChild(el("span", "tag", "input"));
+      if (cyclic) row.appendChild(el("span", "tag cyc", "já na trilha"));
+      row.appendChild(el("span", "v", info ? describe(info) : ""));
+      var go = el("button", "go" + (canDrill ? "" : " off"), "›");
+      go.title = "Entrar: ver para onde esta célula vai";
+      go.onclick = function (e) { e.stopPropagation(); if (canDrill) drill(r.ref); };
+      row.appendChild(go);
+      row.ondblclick = function () { if (canDrill) drill(r.ref); };
+      addRow(row, { kind: "cell", ref: r.ref, refs: [r.ref], info: info, canDrill: canDrill });
+      list.appendChild(row);
+    }
   }
 
   function matches(row, info) {
@@ -323,95 +702,15 @@
     return hay.indexOf(S.filter) >= 0;
   }
 
-  function renderList() {
-    var list = $("list");
-    list.innerHTML = "";
-    $("preview").textContent = "";
-    S.rowsVisible = [];
-    var L = S.level;
-    if (!L) return;
-    var data = S.tab === "prec" ? L.prec : L.dep;
-    $("filter").classList.toggle("hidden", data.cellCount < FILTER_FROM && !S.filter);
-    if (!data.rows.length) {
-      var msg = S.tab === "prec"
-        ? (L.info.isFormula ? "Nenhuma célula de origem (a fórmula usa apenas valores fixos)." : "Nenhuma: a célula não tem fórmula, é um valor digitado (input).")
-        : "Nenhuma célula usa esta.";
-      list.appendChild(el("div", "empty", msg));
-      return;
-    }
-    var shownCells = 0, hidden = 0, pendingSheet = null, pendingGroup = null;
-    var curSheet = cur().sheet;
-    data.rows.forEach(function (row) {
-      if (row.kind === "sheet") { pendingSheet = row; return; }
-      var info = L.infoMap[key(row.ref)];
-      if (row.kind === "group") {
-        pendingGroup = row;
-        if (S.filter && !matches(row, info)) return; // header printed later if a child matches
-        flushSheet(); appendGroup(row); pendingGroup = null;
-        return;
-      }
-      if (!matches(row, info)) return;
-      if (shownCells >= S.limit) { hidden++; return; }
-      flushSheet();
-      if (row.inGroup && pendingGroup === row.inGroup) { appendGroup(row.inGroup); pendingGroup = null; }
-      appendCell(row, info);
-      shownCells++;
-    });
-    if (hidden) {
-      var more = el("button", "more", "Mostrar mais " + Math.min(PAGE, hidden) + " (restam " + hidden + ")");
-      more.onclick = function () { S.limit += PAGE; renderList(); };
-      list.appendChild(more);
-    }
-    if (!S.rowsVisible.length) list.appendChild(el("div", "empty", "Nada encontrado com esse filtro."));
-
-    function flushSheet() {
-      if (!pendingSheet) return;
-      if (data.sheets > 1 || pendingSheet.sheet !== curSheet) {
-        list.appendChild(el("div", "sheet-h", pendingSheet.sheet + " (" + pendingSheet.count + ")"));
-      }
-      pendingSheet = null;
-    }
-    function appendGroup(g) {
-      var info = L.infoMap[key(g.ref)];
-      var row = el("div", "row group");
-      row.appendChild(el("span", "a", g.ref.address));
-      var txt = g.total == null ? "intervalo inteiro (não listado)" : describe(info) || fmtNum(g.total) + " células";
-      if (g.total != null && g.listed < g.total) txt += " · listadas " + g.listed;
-      row.appendChild(el("span", "f", ""));
-      row.appendChild(el("span", "v", txt));
-      row.appendChild(el("button", "go off", "›"));
-      addRow(row, { kind: "group", ref: g.ref, info: info });
-    }
-    function appendCell(r, info) {
-      var isInput = info && !info.isFormula && info.valueType !== "Empty";
-      var cyclic = S.path.some(function (p) { return key(p) === key(r.ref); });
-      var canDrill = !cyclic && (S.tab === "dep" || (info && info.isFormula));
-      var row = el("div", "row" + (r.inGroup ? " in-group" : "") + (isInput ? " input" : ""));
-      row.appendChild(el("span", "a", r.inGroup ? r.ref.address : label(r.ref, curSheet)));
-      var f = el("span", "f", info && info.isFormula ? F.toSemicolons(info.formula) : "");
-      row.appendChild(f);
-      if (isInput) row.appendChild(el("span", "tag", "input"));
-      if (cyclic) { var tg = el("span", "tag cyc", "já na trilha"); tg.title = "Esta célula já está no caminho percorrido (trilha no topo). Entrar nela de novo andaria em círculo."; row.appendChild(tg); }
-      row.appendChild(el("span", "v", info ? describe(info) : ""));
-      var go = el("button", "go" + (canDrill ? "" : " off"), "›");
-      go.title = "Entrar: ver " + (S.tab === "prec" ? "de onde esta célula vem" : "para onde esta célula vai");
-      go.onclick = function (e) { e.stopPropagation(); if (canDrill) drill(r.ref); };
-      row.appendChild(go);
-      row.ondblclick = function () { if (canDrill) drill(r.ref); };
-      addRow(row, { kind: "cell", ref: r.ref, info: info, canDrill: canDrill });
-    }
-    function addRow(rowEl, model) {
-      var idx = S.rowsVisible.length;
-      model.el = rowEl;
-      S.rowsVisible.push(model);
-      rowEl.title = "Clique para ir até " + fullLabel(model.ref);
-      rowEl.onclick = function () { select(idx, true); list.focus(); };
-      list.appendChild(rowEl);
-    }
+  function addRow(rowEl, model) {
+    var idx = S.rows.length;
+    model.el = rowEl;
+    S.rows.push(model);
+    rowEl.onclick = function () { select(idx, true); $("list").focus(); };
   }
 
-  function select(idx, navigate) {
-    var rows = S.rowsVisible || [];
+  function select(idx, navigateNow) {
+    var rows = S.rows;
     if (!rows.length) return;
     idx = Math.max(0, Math.min(rows.length - 1, idx));
     if (S.sel >= 0 && rows[S.sel]) rows[S.sel].el.classList.remove("sel");
@@ -419,38 +718,68 @@
     var r = rows[idx];
     r.el.classList.add("sel");
     if (r.el.scrollIntoView) r.el.scrollIntoView({ block: "nearest" });
-    var p = fullLabel(r.ref) + "  =  " + describe(r.info);
-    if (r.info && r.info.isFormula) p = fullLabel(r.ref) + "  " + F.toSemicolons(r.info.formula) + "  →  " + describe(r.info);
-    $("preview").textContent = p;
-    if (navigate) goTo(r.ref);
+    $("preview").textContent = previewText(r);
+    if (navigateNow) goTo(r.refs);
+  }
+
+  function previewText(r) {
+    if (r.kind === "tree") {
+      var n = r.node;
+      return n.text + (n.formulaHint ? "  " + n.formulaHint : "") + (n.resText ? "  →  " + n.resText : "");
+    }
+    if (r.info && r.info.isFormula) return fullLabel(r.ref) + "  " + F.toSemicolons(r.info.formula) + "  →  " + describe(r.info);
+    return fullLabel(r.ref) + "  =  " + describe(r.info);
+  }
+
+  /** Moves the highlight; Excel follows a moment later. */
+  function moveTo(idx) {
+    var before = S.sel;
+    select(idx, false);
+    if (S.sel !== before && S.rows[S.sel]) syncSoon(S.rows[S.sel].refs);
   }
 
   function onKey(e) {
     if (!S.level) return;
     var inFilter = e.target && e.target.id === "filter";
-    var rows = S.rowsVisible || [];
+    var r = S.rows[S.sel];
     switch (e.key) {
-      case "ArrowDown": e.preventDefault(); if (inFilter) $("list").focus(); select(S.sel + 1, false); break;
-      case "ArrowUp": e.preventDefault(); select(S.sel - 1, false); break;
+      case "ArrowDown": e.preventDefault(); if (inFilter) $("list").focus(); moveTo(S.sel + 1); break;
+      case "ArrowUp": e.preventDefault(); moveTo(S.sel - 1); break;
       case "ArrowRight":
-        if (inFilter) return;
+        if (inFilter || !r) return;
         e.preventDefault();
-        if (rows[S.sel] && rows[S.sel].canDrill) drill(rows[S.sel].ref);
+        if (r.kind === "tree") {
+          var n = r.node;
+          if (n.expandable && !n.expanded) toggle(n);
+          else if (n.expandable && n.expanded && n.children && n.children.length) moveTo(S.sel + 1);
+          else if (r.canDrill) drill(n.cellRef);
+        } else if (r.canDrill) drill(r.ref);
         break;
       case "ArrowLeft":
+        if (inFilter) return;
+        e.preventDefault();
+        if (r && r.kind === "tree") {
+          var m = r.node;
+          if (m.expanded && !m.isRoot) { toggle(m); return; }
+          if (m.parent) {
+            var pi = -1;
+            S.rows.forEach(function (x, i) { if (x.node === m.parent) pi = i; });
+            if (pi >= 0) { moveTo(pi); return; }
+          }
+        }
+        upTo(S.path.length - 2);
+        break;
       case "Backspace":
         if (inFilter) return;
         e.preventDefault(); upTo(S.path.length - 2); break;
       case "Enter":
-        e.preventDefault(); if (rows[S.sel]) goTo(rows[S.sel].ref); break;
+        e.preventDefault(); if (r) goTo(r.refs); break;
       case "Tab":
         e.preventDefault(); setTab(S.tab === "prec" ? "dep" : "prec"); break;
     }
   }
 
   // ---------- cell card ----------
-  function refKey(t, sheet) { return (t.sheet || sheet) + "!" + t.address.replace(/\$/g, "").toUpperCase(); }
-
   function renderCard(info) {
     var a = $("cellAddr");
     a.textContent = fullLabel(info);
@@ -459,105 +788,33 @@
     if (info.isFormula) { kind.textContent = "fórmula"; kind.className = "badge formula"; }
     else if (info.valueType === "Empty") { kind.textContent = "vazia"; kind.className = "badge"; }
     else { kind.textContent = "valor digitado"; kind.className = "badge input"; }
-    $("cellValue").textContent = info.text === "" ? "" : info.text;
-
+    $("cellValue").textContent = info.text;
     var box = $("formulaBox"), hints = [];
     box.innerHTML = "";
-    S.colorOf = {};
     if (info.isFormula) {
-      var an = F.analyze(info.formula);
-      an.refs.forEach(function (t, i) { S.colorOf[refKey(t, info.sheet)] = "c" + (i % 6); });
-      an.names.forEach(function (t, i) { S.colorOf["name:" + t.name.toUpperCase()] = "c" + ((an.refs.length + i) % 6); });
-      box.appendChild(formulaNode(info.formula, info.sheet, an));
-      if (an.hardcodedNumbers.length) hints.push({ cls: "", text: "Número fixo dentro da fórmula: " + an.hardcodedNumbers.join("; ") + ". Vale conferir se deveria vir de uma célula de premissa." });
-      if (an.dynamic.length) hints.push({ cls: "warn", text: "Usa " + an.dynamic.join(" e ") + ": essa função monta o endereço durante o cálculo, e o Excel não consegue rastreá-lo. A lista \"De onde vem\" pode estar incompleta." });
-      if (an.external.length) hints.push({ cls: "warn", text: "Referência a outro arquivo (" + an.external.join("; ") + "): não é rastreada." });
-      if (an.structured.length) hints.push({ cls: "", text: "Referência de tabela (" + an.structured.join("; ") + "): aparece em \"De onde vem\", mas não na composição." });
-    }
-    $("hints").innerHTML = "";
-    hints.forEach(function (h) { $("hints").appendChild(el("div", "hint " + h.cls, h.text)); });
-  }
-
-  function formulaNode(formula, sheet, analysis) {
-    var frag = document.createDocumentFragment();
-    var dyn = {};
-    analysis.dynamic.forEach(function (d) { dyn[d] = 1; });
-    F.layout(formula, 45).forEach(function (line, li) {
-      if (li > 0) frag.appendChild(document.createTextNode("\n"));
-      if (line.indent) frag.appendChild(document.createTextNode(new Array(line.indent + 1).join("  ")));
-      line.tokens.forEach(function (t) {
+      var an = F.analyze(info.formula), colorOf = {}, ci = 0;
+      F.tokenize(info.formula).forEach(function (t) {
         var span = el("span", "", F.displayText(t));
         if (t.type === "ref") {
-          var ref = { sheet: t.sheet || sheet, address: t.address.replace(/\$/g, "").toUpperCase() };
-          span.className = "tok-ref " + (S.colorOf[refKey(t, sheet)] || "");
-          span.title = "Ir para " + fullLabel(ref);
+          var ref = { sheet: t.sheet || info.sheet, address: t.address.replace(/\$/g, "").toUpperCase() };
+          var k = key(ref);
+          if (!colorOf[k]) colorOf[k] = "c" + (ci++ % 6);
+          span.className = "tok-ref " + colorOf[k];
+          span.title = "Selecionar " + fullLabel(ref);
           span.onclick = function () { goTo(ref); };
-        } else if (t.type === "name") {
-          span.className = "tok-name " + (S.colorOf["name:" + t.name.toUpperCase()] || "");
-          span.title = "Nome definido";
-        } else if (t.type === "func") span.className = "tok-func" + (dyn[t.name] ? " tok-dyn" : "");
+        } else if (t.type === "name") span.className = "tok-name";
+        else if (t.type === "func") span.className = "tok-func" + (an.dynamic.indexOf(t.name) >= 0 ? " tok-dyn" : "");
         else if (t.type === "string") span.className = "tok-string";
         else if (t.type === "number") { var v = parseFloat(t.text); span.className = "tok-number" + (v === 0 || v === 1 ? "" : " hard"); }
         else if (t.type === "error") span.className = "tok-error";
         else if (t.type === "external") span.className = "tok-ext";
-        frag.appendChild(span);
+        box.appendChild(span);
       });
-    });
-    return frag;
-  }
-
-  function renderComposition(info, myId) {
-    var body = $("refsBody");
-    body.innerHTML = "";
-    $("refsCard").classList.toggle("hidden", !info.isFormula);
-    if (!info.isFormula) return Promise.resolve();
-    var a = F.analyze(info.formula);
-    var rows = a.refs.map(function (t) {
-      return { text: t.text, colorKey: refKey(t, info.sheet), ref: { sheet: t.sheet || info.sheet, address: t.address.replace(/\$/g, "").toUpperCase() } };
-    });
-    var seen = {};
-    var names = a.names.filter(function (t) { var k = t.name.toUpperCase(); if (seen[k]) return false; seen[k] = 1; return true; });
-    if (!rows.length && !names.length) {
-      var tr0 = el("tr"); var td0 = el("td", "empty", "A fórmula não usa referências a células."); td0.colSpan = 3; tr0.appendChild(td0); body.appendChild(tr0);
-      return Promise.resolve();
+      if (an.hardcodedNumbers.length) hints.push({ cls: "", text: "Número fixo dentro da fórmula: " + an.hardcodedNumbers.join("; ") + ". Vale conferir se deveria vir de uma célula de premissa." });
+      if (an.dynamic.length) hints.push({ cls: "warn", text: "Usa " + an.dynamic.join(" e ") + ": essa função monta o endereço durante o cálculo, e o Excel não consegue rastreá-lo. \"De onde vem\" pode estar incompleto." });
+      if (an.external.length) hints.push({ cls: "warn", text: "Referência a outro arquivo (" + an.external.join("; ") + "): não é rastreada." });
     }
-    return resolveNames(names, info.sheet).then(function (resolved) {
-      resolved.forEach(function (n) {
-        var row = { text: n.token.text, colorKey: "name:" + n.token.name.toUpperCase() };
-        if (!n.exists) row.note = "nome não encontrado (#NAME?)";
-        else if (n.ref) { row.ref = n.ref; row.via = fullLabel(n.ref); }
-        else row.note = "constante: " + (n.formula || n.value);
-        rows.push(row);
-      });
-      var withRef = rows.filter(function (r) { return r.ref; });
-      return fetchInfos(withRef.map(function (r) { return r.ref; })).then(function (infos) {
-        infos.forEach(function (inf, i) { withRef[i].info = inf; });
-      });
-    }).then(function () {
-      if (myId !== S.renderId) return;
-      rows.forEach(function (r) {
-        var tr = el("tr");
-        var td1 = el("td", "ref " + (S.colorOf[r.colorKey] || ""), F.toSemicolons(r.text) + (r.via ? " → " + r.via : ""));
-        var td2 = el("td", "v", r.info ? describe(r.info) : (r.note || ""));
-        var td3 = el("td", "act");
-        if (r.info && r.info.cells === 1 && r.info.isFormula) td2.title = F.toSemicolons(r.info.formula);
-        if (r.ref) {
-          td1.title = "Ir para " + fullLabel(r.ref);
-          td1.onclick = function () { goTo(r.ref); };
-          var single = r.info && r.info.cells === 1;
-          var cyclic = S.path.some(function (p) { return key(p) === key(r.ref); });
-          if (single && !cyclic) {
-            var b = el("button", "go", "›");
-            b.title = "Entrar nesta referência";
-            b.onclick = function () { drill(r.ref); };
-            td3.appendChild(b);
-          } else if (!single) {
-            td3.title = "As células deste intervalo estão listadas em \"De onde vem\"";
-          }
-        }
-        tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
-        body.appendChild(tr);
-      });
-    });
+    $("hints").innerHTML = "";
+    hints.forEach(function (h) { $("hints").appendChild(el("div", "hint " + h.cls, h.text)); });
   }
 })();

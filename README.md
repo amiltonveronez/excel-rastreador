@@ -2,8 +2,10 @@
 
 Suplemento (add-in) para auditar modelos no Excel. Ele abre um painel lateral que mostra, para a célula analisada:
 
-- **A fórmula decomposta.** As referências aparecem coloridas e clicáveis, e cada uma vem com o valor atual.
-- **De onde vem** (precedentes) e **Para onde vai** (dependentes), em abas, com uma célula por linha. Intervalos como B8:D8 aparecem como subtítulo, com as células logo abaixo.
+- **A fórmula** em uma linha, com as referências coloridas e clicáveis.
+- **De onde vem** (precedentes): uma árvore que segue a fórmula (função › parâmetros › células), com o resultado de cada parte, parecido com o "Avaliar Fórmula" do Excel. Células citadas pelo Excel que não aparecem no texto da fórmula ficam em "Outras células usadas".
+- **Para onde vai** (dependentes): uma célula por linha. Intervalos como B10:D10 aparecem como subtítulo, com as células logo abaixo.
+- **O Excel acompanha** o item destacado no painel, inclusive pelas setas do teclado.
 - **Navegação nível a nível com trilha.** Você entra em uma célula com › (ou duplo clique) e volta clicando na trilha do topo.
 - **Teclado** (com o painel em foco): ↑ ↓ escolhem, → entra, ← volta, Enter vai até a célula, Tab troca a aba.
 - **Modelos grandes:** agrupamento por aba, filtro e "mostrar mais".
@@ -43,6 +45,7 @@ Quando o código é atualizado aqui, o painel passa a usar a nova versão na pr�
 
 ## Limites conhecidos
 
+- O resultado de cada parte da fórmula é calculado assim: células e funções pelo próprio Excel; operadores (+ − × ÷ ^ &, comparações) e IF/IFERROR/IFNA/NOT pelo painel. O que não dá para calcular com segurança (por exemplo LET, LAMBDA, fórmulas de matriz) aparece como "—".
 - Não rastreia links para outras pastas de trabalho, porque o Excel não fornece essa informação aos suplementos.
 - Referências criadas por INDIRECT e OFFSET não são seguidas. O painel avisa quando a fórmula usa essas funções.
 - Quando um nível tem intervalos muito grandes, a lista mostra no máximo 100 células por intervalo e 200 itens por nível.
