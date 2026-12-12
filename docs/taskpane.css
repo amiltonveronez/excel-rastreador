@@ -93,3 +93,4 @@ table.refs .go:hover { background: #dcebff; }
 .trow .f { flex: 0 1 auto; max-width: 35%; }
 .trow .v { font-weight: 600; }
 .trow.note .f { color: #888; font-style: italic; max-width: none; }
+.formula-box .hl { background: #e6dcf5; border-radius: 2px; }

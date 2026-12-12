@@ -68,6 +68,12 @@
     S.hasDeps = Office.context.requirements.isSetSupported("ExcelApi", "1.15");
     $("btnUse").onclick = analyzeSelection;
     $("chkFollow").onchange = function (e) { S.follow = e.target.checked; if (S.follow) analyzeSelection(); };
+    $("chkPaint").onchange = function (e) {
+      S.paint = e.target.checked;
+      if (!S.paint) unpaintAll();
+      else if (S.rows[S.sel]) goTo(S.rows[S.sel].refs);
+    };
+    unpaintAll(); // remove leftovers from an earlier session
     $("tabPrec").onclick = function () { setTab("prec"); };
     $("tabDep").onclick = function () { setTab("dep"); };
     $("filter").oninput = function (e) { S.filter = e.target.value.trim().toLowerCase(); S.limit = PAGE; S.sel = -1; renderList(); };
@@ -211,17 +217,27 @@
 
   /** Lets Excel compute one function, e.g. ROUND or AVERAGE, through Office.js "functions". */
   function callExcel(name, args) {
+    return callExcelOnce(name, args).catch(function () {
+      return new Promise(function (r) { setTimeout(r, 150); }).then(function () { return callExcelOnce(name, args); });
+    });
+  }
+  function buildFnMap(fns) {
+    var map = {};
+    function consider(k) {
+      try {
+        if (k !== "constructor" && k.charAt(0) !== "_" && typeof fns[k] === "function") map[k.toLowerCase()] = k;
+      } catch (e) { /* some properties of Office objects cannot be read: skip them */ }
+    }
+    for (var o = fns; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
+      try { Object.getOwnPropertyNames(o).forEach(consider); } catch (e) { /* skip */ }
+    }
+    try { for (var k2 in fns) consider(k2); } catch (e) { /* skip */ }
+    return map;
+  }
+  function callExcelOnce(name, args) {
     return Excel.run(function (ctx) {
       var fns = ctx.workbook.functions;
-      if (!S.fnMap) {
-        S.fnMap = {};
-        for (var o = fns; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
-          Object.getOwnPropertyNames(o).forEach(function (k) {
-            if (k !== "constructor" && k.charAt(0) !== "_" && typeof fns[k] === "function") S.fnMap[k.toLowerCase()] = k;
-          });
-        }
-        for (var k2 in fns) { if (typeof fns[k2] === "function" && k2.charAt(0) !== "_") S.fnMap[k2.toLowerCase()] = k2; }
-      }
+      if (!S.fnMap) S.fnMap = buildFnMap(fns);
       var method = S.fnMap[name.toLowerCase().replace(/\./g, "_")];
       if (!method || ["load", "tojson", "track", "untrack", "set"].indexOf(method.toLowerCase()) >= 0) return { t: "unknown" };
       var real = args.map(function (a) {
@@ -255,7 +271,48 @@
       if (addrs.length === 1) ws.getRange(addrs[0]).select();
       else ws.getRanges(addrs.join(",")).select();
       return ctx.sync();
-    }).catch(function (e) { showMsg(friendlyError(e), true); });
+    }).then(function () { return S.paint ? paint(sheet, addrs) : null; })
+      .catch(function (e) { showMsg(friendlyError(e), true); });
+  }
+
+  // ---------- optional purple outline around the cells being looked at ----------
+  // Drawn as rectangles with no fill (clicks pass through to the cells), named with
+  // a fixed prefix so they can always be found and removed. Never touches cell formats.
+  var PAINT_PREFIX = "RastreadorDestaque_";
+  function clearPaint(ctx) {
+    var sheets = ctx.workbook.worksheets;
+    sheets.load("items/name");
+    return ctx.sync().then(function () {
+      var colls = sheets.items.map(function (ws) { var c = ws.shapes; c.load("items/name"); return c; });
+      return ctx.sync().then(function () {
+        colls.forEach(function (c) { c.items.forEach(function (sh) { if (sh.name.indexOf(PAINT_PREFIX) === 0) sh.delete(); }); });
+        return ctx.sync();
+      });
+    });
+  }
+  function paint(sheet, addrs) {
+    if (!Office.context.requirements.isSetSupported("ExcelApi", "1.9")) return Promise.resolve();
+    return Excel.run(function (ctx) {
+      return clearPaint(ctx).then(function () {
+        var ws = ctx.workbook.worksheets.getItem(sheet);
+        var ranges = addrs.slice(0, 30).map(function (a) { var r = ws.getRange(a); r.load("left,top,width,height"); return r; });
+        return ctx.sync().then(function () {
+          ranges.forEach(function (r, i) {
+            var sh = ws.shapes.addGeometricShape("Rectangle");
+            sh.name = PAINT_PREFIX + i;
+            sh.left = r.left - 1; sh.top = r.top - 1; sh.width = r.width + 2; sh.height = r.height + 2;
+            sh.fill.clear();
+            sh.lineFormat.color = "#8E44AD";
+            sh.lineFormat.weight = 2.5;
+          });
+          return ctx.sync();
+        });
+      });
+    }).catch(function () { /* highlight is optional */ });
+  }
+  function unpaintAll() {
+    if (!Office.context.requirements.isSetSupported("ExcelApi", "1.9")) return Promise.resolve();
+    return Excel.run(function (ctx) { return clearPaint(ctx); }).catch(function () { /* optional */ });
   }
   function syncSoon(refs) {
     clearTimeout(S.syncTimer);
@@ -367,8 +424,10 @@
           var C = { formula: formula, sheet: sheet, infoMap: infoMap, nameMap: nameMap, refOf: refOf };
           var root = makeNode(ast, null, 0, C);
           root.isRoot = true;
-          root.text = F.toSemicolons(formula).replace(/^=/, "");
+          root.text = label({ sheet: sheet, address: info.address }, sheet);
+          root.formulaHint = F.toSemicolons(formula);
           root.resText = info.text;
+          root.refs = [{ sheet: sheet, address: info.address }];
           root.expanded = true;
           return childrenOf(root).then(function () {
             // Cells Excel reports as precedents but that are not written in the formula
@@ -719,7 +778,18 @@
     r.el.classList.add("sel");
     if (r.el.scrollIntoView) r.el.scrollIntoView({ block: "nearest" });
     $("preview").textContent = previewText(r);
+    highlightFormula(r);
     if (navigateNow) goTo(r.refs);
+  }
+
+  /** Marks, in the formula at the top, the piece that is highlighted in the tree. */
+  function highlightFormula(r) {
+    var n = r && r.kind === "tree" ? r.node : null;
+    while (n && !n.ast) n = n.parent;
+    var a = n && !n.isRoot ? n.ast : null;
+    (S.fspans || []).forEach(function (sp) {
+      sp.el.classList.toggle("hl", !!a && sp.start >= a.start && sp.end <= a.end);
+    });
   }
 
   function previewText(r) {
@@ -760,7 +830,7 @@
         e.preventDefault();
         if (r && r.kind === "tree") {
           var m = r.node;
-          if (m.expanded && !m.isRoot) { toggle(m); return; }
+          if (m.expanded) { toggle(m); return; }
           if (m.parent) {
             var pi = -1;
             S.rows.forEach(function (x, i) { if (x.node === m.parent) pi = i; });
@@ -791,10 +861,12 @@
     $("cellValue").textContent = info.text;
     var box = $("formulaBox"), hints = [];
     box.innerHTML = "";
+    S.fspans = [];
     if (info.isFormula) {
       var an = F.analyze(info.formula), colorOf = {}, ci = 0;
       F.tokenize(info.formula).forEach(function (t) {
         var span = el("span", "", F.displayText(t));
+        S.fspans.push({ start: t.start, end: t.end, el: span });
         if (t.type === "ref") {
           var ref = { sheet: t.sheet || info.sheet, address: t.address.replace(/\$/g, "").toUpperCase() };
           var k = key(ref);
