@@ -6,7 +6,7 @@
   <title>Rastreador de Fórmulas</title>
   <!-- Official Microsoft library for Office add-ins. The page loads nothing else from outside. -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <link rel="stylesheet" href="taskpane.css">
+  <link rel="stylesheet" href="taskpane.css?v=4.4">
 </head>
 <body>
   <header class="toolbar">
@@ -14,10 +14,28 @@
     <label class="follow" title="Quando marcado, toda célula que você clicar na planilha passa a ser analisada automaticamente">
       <input type="checkbox" id="chkFollow"> Acompanhar a planilha
     </label>
+    <span class="tools">
+      <button id="btnReload" class="icon" title="Recarregar: busca a versão mais nova do painel e reinicia o Rastreador (útil também se algo travar)">↻</button>
+      <button id="btnHelp" class="icon" title="Ajuda">ⓘ</button>
+    </span>
   </header>
 
+  <div id="help" class="help hidden" role="dialog" aria-label="Ajuda">
+    <div class="help-head"><b>Como usar o Rastreador</b><button id="helpClose" class="icon" title="Fechar (Esc)">✕</button></div>
+    <p><b>De onde vem:</b> segue a fórmula da célula. ▸ abre cada parte, com o resultado ao lado; › entra numa célula, que passa a ser a analisada.</p>
+    <p><b>Para onde vai:</b> lista as células que usam a analisada, por aba. Fórmulas copiadas aparecem juntas numa linha (▸ abre o grupo). Em cada fórmula, o trecho que aponta para a célula analisada fica em negrito.</p>
+    <p><b>Até o fim:</b> botão ao lado das abas (ou tecla F). Em "De onde vem" mostra só os inputs que alimentam a célula por qualquer caminho; em "Para onde vai", só os destinos finais.</p>
+    <p><b>Trilha:</b> os endereços no topo mostram o caminho percorrido; clique num deles para voltar.</p>
+    <p><b>Linhas e colunas ocultas:</b> aparece a etiqueta "oculta". Clique nela para reexibir enquanto olha a célula; ao sair, volta a ficar oculta.</p>
+    <p><b>Editar a fórmula:</b> "Editar fórmula" ou duplo clique na fórmula. Nada muda até você clicar em Aplicar.</p>
+    <p><b>Teclado:</b> com o painel em foco, ↑ ↓ escolhem (o Excel acompanha), → abre ou entra, ← fecha ou volta, Enter seleciona no Excel, Tab troca a aba, F liga "Até o fim", Esc esconde o painel.</p>
+    <p><b>Atalhos no Excel:</b> Ctrl+Q abre "De onde vem" e Ctrl+Shift+Q abre "Para onde vai" da célula selecionada. Repetir o atalho fecha o painel; o outro atalho troca a aba.</p>
+    <p><b>Recarregar (↻):</b> busca a versão mais nova e reinicia o Rastreador.</p>
+    <p class="help-ver"><span id="helpVer"></span> · <a href="https://amiltonveronez.github.io/excel-rastreador/" target="_blank" rel="noopener">página do Rastreador</a></p>
+  </div>
+
   <div id="updNote" class="upd-note hidden">
-    Há uma atualização da instalação (manifest), que traz os atalhos Ctrl+Shift+Q e Ctrl+Shift+W.
+    Há uma atualização da instalação (manifest), que traz os atalhos Ctrl+Q e Ctrl+Shift+Q.
     O painel funciona sem ela. <a href="#" id="updLink">Ver como atualizar</a>
     <button id="updClose" class="link" title="Fechar este aviso">✕</button>
   </div>
@@ -58,19 +76,12 @@
       <div id="preview" class="preview"></div>
     </section>
 
-    <p class="foot">
-      <b>De onde vem</b> segue a fórmula: ▸ abre cada parte, com o resultado ao lado. <b>›</b> entra na célula (ela passa a ser a analisada). A trilha no topo leva de volta.<br>
-      <b>Teclado</b> (clique no painel antes): ↑ ↓ escolhem (o Excel acompanha), → abre ou entra, ← fecha ou volta, Enter seleciona no Excel, Tab troca a aba.<br>
-      <b>Até o fim</b> (ou tecla F) mostra só as origens finais ou os destinos finais. Fórmulas copiadas aparecem juntas: ▸ ou → abre o grupo.<br>
-      <b>Atalhos no Excel:</b> Ctrl+Shift+Q (de onde vem) e Ctrl+Shift+W (para onde vai). <span id="ver" class="ver"></span> <button id="btnReload" class="link" title="Carrega de novo o painel, com a versão mais recente publicada">↻ Recarregar</button><br>
-      <b>Esc</b> esconde o painel (o botão Rastrear Fórmulas ou o atalho trazem de volta; repetir o atalho na mesma célula também esconde).
-    </p>
   </main>
 
   <div id="loading" class="loading hidden">Carregando…</div>
 
-  <script src="formula.js"></script>
-  <script src="evaluator.js"></script>
-  <script src="taskpane.js"></script>
+  <script src="formula.js?v=4.4"></script>
+  <script src="evaluator.js?v=4.4"></script>
+  <script src="taskpane.js?v=4.4"></script>
 </body>
 </html>

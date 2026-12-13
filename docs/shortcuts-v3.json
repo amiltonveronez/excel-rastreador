@@ -4,7 +4,7 @@
     { "id": "RastrearParaOndeVai", "type": "ExecuteFunction", "name": "Rastreador: para onde vai (dependentes)" }
   ],
   "shortcuts": [
-    { "action": "RastrearDeOndeVem", "key": { "default": "Ctrl+Shift+Q" } },
-    { "action": "RastrearParaOndeVai", "key": { "default": "Ctrl+Shift+W" } }
+    { "action": "RastrearDeOndeVem", "key": { "default": "Ctrl+Q" } },
+    { "action": "RastrearParaOndeVai", "key": { "default": "Ctrl+Shift+Q" } }
   ]
 }

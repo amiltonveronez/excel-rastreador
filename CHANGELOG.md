@@ -1,0 +1,58 @@
+# Histórico de versões do Rastreador de Fórmulas
+
+Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
+
+## 4.4 (13/12/2026), manifest 1.3
+
+**Mudou**
+- Atalhos: Ctrl+Q abre "De onde vem" e Ctrl+Shift+Q abre "Para onde vai" (manifest 1.3). Repetir o atalho fecha o painel; o outro atalho troca a aba, inclusive em células de input.
+- Mesmo layout nas duas abas: endereço, fórmula, etiquetas e valor, na mesma ordem e com as mesmas cores. As duas começam pela célula analisada.
+- "Para onde vai": o trecho de cada fórmula que aponta para a célula analisada fica em negrito.
+- "De onde vem": filtro quando a árvore aberta passa de 15 linhas.
+- Casas decimais e separadores no formato do computador em todas as fórmulas exibidas (1,05 e ";").
+- Duplo clique em qualquer ponto da fórmula abre o editor, com o trecho clicado já selecionado.
+- Linhas e colunas ocultas: etiqueta "oculta", que vira "reexibir" ao passar o mouse. O clique reexibe; ao sair da linha, volta a ocultar.
+- Barra do painel com ↻ (recarregar e reiniciar) e ⓘ (ajuda organizada, com a versão). O rodapé saiu.
+- "Até o fim": "origens finais" passou a se chamar "inputs". Os destinos finais são confirmados com o Excel (nomes, colunas inteiras e tabelas incluídos). Desligar o botão cancela o cálculo. A cadeia circular é identificada.
+- Voltar pela trilha mostra o nível como você deixou (ramos abertos, grupos, linha destacada), sem reler a planilha. Qualquer alteração na planilha descarta o que estava guardado.
+- "Para onde vai" lê as células em blocos (até 10.000), e as fórmulas copiadas ficam todas agrupadas.
+- Com o painel escondido, "Acompanhar a planilha" fica em pausa.
+- ↻ recarrega também os arquivos de código, não só a página.
+
+**Decidido**
+- Um único painel com abas. Painéis separados não funcionam junto com os atalhos.
+- Nada é gravado na planilha sem um clique seu: "Aplicar" no editor e "reexibir" nas ocultas.
+
+**Roteiro de teste**
+1. Troque o manifest.xml na pasta compartilhada (versão 1.3), reinicie o Excel e confira que o aviso azul sumiu.
+2. Ctrl+Q numa célula com fórmula. Na primeira vez, o Excel pergunta entre a Análise Rápida e o Rastreador: escolha o Rastreador. Depois, Ctrl+Shift+Q na mesma célula (deve trocar de aba) e Ctrl+Shift+Q de novo (deve fechar o painel).
+3. O mesmo numa premissa (input): Ctrl+Q deve abrir em "De onde vem".
+4. DRE!C8: a fórmula e o aviso amarelo mostram 1,05. Dê duplo clique no 1,05 e depois no fundo cinza da caixa.
+5. Premissas!B4 em "Para onde vai": a referência aparece em negrito; os layouts das duas abas devem estar iguais.
+6. Oculte uma coluna (por exemplo DRE!C), navegue até uma célula dela, passe o mouse em "oculta", clique, e depois mude de linha: a coluna deve voltar a ficar oculta.
+7. Entre em dois níveis, abra ramos e volte com ←: tudo deve estar como você deixou, e rápido.
+8. "Até o fim" nas duas abas; ligue e desligue no meio do cálculo, num modelo grande.
+9. ⓘ e ↻ no canto da barra; Esc fecha a ajuda e depois o painel.
+
+## 4.3 (13/12/2026)
+- "Para onde vai" começa pela célula analisada, e ← volta para ela. Esc esconde o painel. Repetir o atalho esconde. Botão Recarregar.
+
+## 4.2 (13/12/2026), manifest 1.2
+- Destaque lilás removido: tudo o que é pintado entra no Ctrl+Z, e não existe destaque só visual.
+- Atalhos Ctrl+Shift+Q / Ctrl+Shift+W e aviso no painel quando há manifest novo.
+- Dependentes com a mesma fórmula copiada agrupados. Botão "Até o fim".
+
+## 4.1 (12/12/2026)
+- Fórmula que é só uma referência (=DRE!C11) passou a mostrar a célula de destino. O Excel acompanha ao entrar e voltar. A aba é mantida ao navegar. Menos alertas falsos de número fixo (dígitos do ROUND, índice do VLOOKUP).
+
+## 4.0 (12/12/2026), manifest 1.1
+- Edição de fórmula pelo painel (Aplicar, Esc, Desfazer). Primeiros atalhos de teclado (painel compartilhado).
+
+## 3.0 e 3.1 (12/12/2026)
+- Árvore da fórmula com o resultado de cada parte, no formato numérico do computador; a primeira linha é a célula.
+
+## 2.0 (11/12/2026)
+- Trilha (breadcrumb), uma célula por linha, abas "De onde vem" / "Para onde vai".
+
+## 1.0 (11/12/2026), manifest 1.0
+- Primeira versão: precedentes e dependentes diretos, publicada no GitHub Pages e instalada pela pasta compartilhada.

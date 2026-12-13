@@ -1,0 +1,169 @@
+// Run: npm test. Simulates Excel (jsdom + a fake Excel API) and drives the panel like a user.
+// Prints each step and fails if a key expectation is not met.
+const { JSDOM } = require("jsdom");
+const fs = require("fs");
+const path = require("path");
+const site = path.join(__dirname, "..", "docs") + "/";
+const F = require(site + "formula.js");
+const C = (f, v, t) => ({ f, v, t: t ?? String(v) });
+const book = {
+  "Fluxo de Caixa": { B10: C("=DRE!G12", 500, "500") },
+  Premissas: { B3: C(0.1, 0.1, "10%"), B4: C(0.34, 0.34, "34%"), B5: C(1000, 1000, "1.000") },
+  Receita: { C5: C("=Premissas!B5", 1000), D5: C("=C5*(1+Premissas!$B$3)", 1100), E5: C("=D5*(1+Premissas!$B$3)", 1210), F5: C("=E5*(1+Premissas!$B$3)", 1331) },
+  DRE: {}
+};
+"CDEF".split("").forEach(c => { book.DRE[c + "11"] = C("=Receita!" + c + "5", 1); book.DRE[c + "12"] = C("=" + c + "11*Premissas!$B$4", 0.34); });
+book.DRE.G12 = C("=SUM(C12:F12)", 500);
+const colN = l => [...l].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+function r1c1(f, addr) {
+  if (typeof f !== "string") return f;
+  const m = /^([A-Z]+)(\d+)$/.exec(addr), c0 = colN(m[1]), r0 = +m[2];
+  return F.tokenize(f).map(t => t.type !== "ref" ? t.text : (t.sheet ? t.text.slice(0, t.text.lastIndexOf("!") + 1) : "") + t.address.split(":").map(a => {
+    const x = /^(\$?)([A-Z]+)(\$?)(\d+)$/.exec(a); return (x[3] ? "R" + x[4] : "R[" + (x[4] - r0) + "]") + (x[1] ? "C" + colN(x[2]) : "C[" + (colN(x[2]) - c0) + "]"); }).join(":")).join("");
+}
+const cellsOf = (a) => { const ex = F.expandRange(a, 100000); return ex ? ex.cells : []; };
+const get = (s, c) => (book[s] || {})[c];
+function precs(sheet, addr) {
+  const out = new Set();
+  cellsOf(addr).forEach(c => { const x = get(sheet, c); if (!x || typeof x.f !== "string") return;
+    F.analyze(x.f).refs.forEach(r => out.add(F.quoteSheet(r.sheet || sheet) + "!" + r.address.replace(/\$/g, ""))); });
+  return [...out];
+}
+function deps(sheet, addr) {
+  const t = new Set(cellsOf(addr).map(c => sheet + "!" + c)); const out = [];
+  for (const s in book) for (const c in book[s]) precs(s, c).forEach(p => { const pp = F.parseFullAddress(p, s);
+    if (cellsOf(pp.address).some(x => t.has(pp.sheet + "!" + x))) out.push(F.quoteSheet(s) + "!" + c); });
+  return [...new Set(out)];
+}
+function closure(sheet, addr, fn) {
+  const seen = new Set(), q = [F.quoteSheet(sheet) + "!" + addr];
+  while (q.length) { const p = F.parseFullAddress(q.shift(), sheet); fn(p.sheet, p.address).forEach(a => { const pp = F.parseFullAddress(a, p.sheet);
+    cellsOf(pp.address).forEach(c => { const k = F.quoteSheet(pp.sheet) + "!" + c; if (!seen.has(k)) { seen.add(k); q.push(k); } }); }); }
+  return [...seen];
+}
+let fail = null; global.log = [];
+global.cfs = [];
+function cfColl() { return { load() {}, items: [] }; }
+function makeRange(sheet, addr) {
+  if (addr === undefined) return { conditionalFormats: cfColl() };
+  addr = addr.replace(/\$/g, ""); const cells = cellsOf(addr);
+  const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(addr); const c1 = colN(m[1]), r1 = +m[2], c2 = m[3] ? colN(m[3]) : c1, r2 = m[4] ? +m[4] : r1;
+  const grid = fn => { const out = []; for (let r = r1; r <= r2; r++) { const row = []; for (let c = c1; c <= c2; c++) { const a = F.numToCol(c) + r; row.push(fn(get(sheet, a) || C("", "", ""), a)); } out.push(row); } return out; };
+  return { _s: sheet, _a: addr, load() {}, cellCount: cells.length,
+    get formulas() { return grid(x => x.f); }, get formulasLocal() { return grid(x => typeof x.f === "string" ? F.toSemicolons(x.f) : x.f); },
+    get formulasR1C1() { return grid((x, a) => r1c1(x.f, a)); }, get text() { return grid(x => x.t); }, get values() { return grid(x => x.v); },
+    get valueTypes() { return grid(x => x.v === "" ? "Empty" : typeof x.v === "number" ? "Double" : "String"); }, address: F.quoteSheet(sheet) + "!" + addr,
+    getDirectPrecedents() { const a = precs(sheet, addr); if (!a.length) fail = { code: "ItemNotFound" }; return { load() {}, addresses: a.length ? [a.join(", ")] : [] }; },
+    getDirectDependents() { const a = deps(sheet, addr); if (!a.length) fail = { code: "ItemNotFound" }; return { load() {}, addresses: a.length ? [a.join(", ")] : [] }; },
+    getPrecedents() { const a = closure(sheet, addr, precs); if (!a.length) fail = { code: "ItemNotFound" }; return { load() {}, addresses: a.length ? [a.join(", ")] : [] }; },
+    getDependents() { const a = closure(sheet, addr, deps); if (!a.length) fail = { code: "ItemNotFound" }; return { load() {}, addresses: a.length ? [a.join(", ")] : [] }; },
+    get rowHidden() { return (global.hiddenRows||[]).some(r => cells.some(c => c.replace(/[A-Z]+/, "") === String(r))); },
+    set rowHidden(v) { global.log.push("rowHidden=" + v + " " + sheet + "!" + addr); },
+    get columnHidden() { return (global.hiddenCols||[]).some(k => cells.some(c => c.replace(/\d+/, "") === k)); },
+    set columnHidden(v) { global.log.push("colHidden=" + v + " " + sheet + "!" + addr); },
+    conditionalFormats: cfColl(), select() { global.selected = sheet + "!" + addr; } };
+}
+const nums = r => cellsOf(r._a).map(c => (get(r._s, c) || {}).v).filter(v => typeof v === "number");
+class Functions {}
+Functions.prototype.sum = r => ({ load() {}, value: nums(r).reduce((a, b) => a + b, 0) });
+Functions.prototype.count = r => ({ load() {}, value: nums(r).length });
+Functions.prototype.countA = r => ({ load() {}, value: nums(r).length });
+const nul = { isNullObject: true, load() {} };
+const ctx = {
+  sync() { if (fail) { const f = fail; fail = null; return Promise.reject(f); } return Promise.resolve(); },
+  application: { cultureInfo: { numberFormat: { load() {}, numberDecimalSeparator: ",", numberGroupSeparator: "." } } },
+  workbook: {
+    getActiveCell() { return { load() {}, address: global.active }; },
+    onSelectionChanged: { add() {} },
+    worksheets: { onChanged: { add(f) { global.onChanged = f; } }, load() {}, get items() { return Object.keys(book).map(n => ({ name: n, shapes: { load() {}, items: [] }, getRange: a => makeRange(n, a) })); }, getItem(n) { if (!book[n]) throw new Error("no sheet " + n); return { getRange: a => makeRange(n, a), getRanges: a => ({ select() { global.selected = n + "!" + a; } }), activate() {}, names: { getItemOrNullObject: () => nul } }; } },
+    names: { getItemOrNullObject: () => nul },
+    functions: new Functions()
+  }
+};
+const html = fs.readFileSync(site + "taskpane.html", "utf8").replace(/<script[^>]*><\/script>/g, "");
+const dom = new JSDOM(html, { runScripts: "outside-only", url: "https://x.test/taskpane.html" + (process.argv[2] || "") });
+const w = dom.window; let ready;
+w.focus = () => {};
+const fns = {};
+w.Office = { actions: { associate(n, f) { fns[n] = f; } }, addin: { hide() { global.hidden = (global.hidden||0)+1; return Promise.resolve(); }, showAsTaskpane() { return Promise.resolve(); }, onVisibilityModeChanged() { return Promise.resolve(); } }, HostType: { Excel: "Excel" }, onReady(cb) { ready = cb; }, context: { requirements: { isSetSupported: () => true } } };
+w.Excel = { run: fn => { try { return Promise.resolve(fn(ctx)); } catch (e) { return Promise.reject(e); } } };
+["formula.js", "evaluator.js", "taskpane.js"].forEach(f => w.eval(fs.readFileSync(site + f, "utf8")));
+const tick = () => new Promise(r => setTimeout(r, 30));
+const wait = async () => { for (let k = 0; k < 15; k++) await tick(); };
+const assert = require("assert");
+(async () => {
+  book.DRE.C8 = C("=B8*1.05", -158, "(158)"); book.DRE.B8 = C(-150, -150, "(150)");
+  global.hiddenCols = ["E"];
+  global.active = "Premissas!B4";
+  ready({ host: "Excel" }); await wait();
+  const d = w.document;
+  const T = id => d.getElementById(id).textContent.replace(/\s+/g, " ").trim();
+  const rows = () => [...d.querySelectorAll("#list > *")].map(r => (r.classList.contains("sel") ? "*" : "") + r.textContent.replace(/\s+/g, " ").trim());
+  const key = k => d.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true }));
+  const pause = ms => new Promise(r => setTimeout(r, ms));
+  console.log("1 auto tab on input (button-like start):", d.getElementById("tabDep").classList.contains("active"), rows());
+  console.log("  hit bold:", [...d.querySelectorAll("#list b.hit")].map(b => b.textContent));
+  assert.deepStrictEqual([...d.querySelectorAll("#list b.hit")].map(b => b.textContent), ["Premissas!$B$4"]);
+  key("ArrowDown"); key("ArrowRight"); await wait();
+  console.log("2 expanded:", rows());
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.4"', 'href="' + site + 'taskpane.css"'));
+  // E12 is in hidden column E
+  key("ArrowDown"); key("ArrowDown"); key("ArrowDown"); await wait(); await pause(100);
+  console.log("3 sel E12 tags:", rows().filter(r => r[0] === "*"));
+  const hid = d.querySelector("#list .sel .tag.hid");
+  hid.dispatchEvent(new w.MouseEvent("mouseenter")); console.log("  hover:", hid.textContent);
+  hid.click(); await wait(); console.log("  after click:", hid.textContent, global.log);
+  assert.deepStrictEqual(global.log, ["colHidden=false DRE!E12"]);
+  key("ArrowDown"); await wait(); console.log("  after leaving:", global.log);
+  assert.strictEqual(global.log[1], "colHidden=true DRE!E12");
+  // drill into F12 then back: kept state
+  key("ArrowRight"); await wait(); await wait();
+  console.log("4 crumbs:", T("crumbs"));
+  global.log = [];
+  key("ArrowLeft"); await wait(); key("ArrowLeft"); await wait(); await pause(300);
+  console.log("  back crumbs:", T("crumbs"), "| sel:", rows().filter(r => r[0] === "*"), "| still expanded:", rows().some(r => r.startsWith("▾") || r.includes("▾")));
+  // C8 decimal & dblclick on number
+  global.active = "DRE!C8"; d.getElementById("btnUse").click(); await wait();
+  console.log("5 card:", T("formulaBox"), "| hint:", T("hints"));
+  assert.strictEqual(T("formulaBox"), "=B8*1,05");
+  console.log("  tree:", rows());
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.4"', 'href="' + site + 'taskpane.css"'));
+  const num = [...d.querySelectorAll("#formulaBox span")].find(x => x.textContent === "1,05");
+  num.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true })); await wait();
+  const box = d.getElementById("editBox");
+  console.log("  editor sel:", JSON.stringify(box.value.slice(box.selectionStart, box.selectionEnd)), "| value:", box.value);
+  assert.strictEqual(box.value.slice(box.selectionStart, box.selectionEnd), "1,05");
+  box.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await wait();
+  d.getElementById("formulaBox").dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true })); await wait();
+  console.log("  bg dblclick opens editor:", !d.getElementById("editPane").classList.contains("hidden"));
+  box.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await wait();
+  // Final prec naming, circular none
+  global.active = "'Fluxo de Caixa'!B10"; d.getElementById("btnUse").click(); await wait();
+  key("f"); await wait(); await wait();
+  console.log("6 final prec:", rows().slice(0, 3));
+  assert.ok(rows()[1].startsWith("3 inputs"));
+  key("Tab"); await wait(); await wait(); await wait();
+  console.log("  final dep:", rows());
+  key("f"); await wait();
+  global.active = "Premissas!B5"; d.getElementById("btnUse").click(); await wait();
+  key("Tab"); key("f"); await wait(); await wait(); await wait();
+  console.log("7 final dep B5:", rows());
+  // help + esc
+  d.getElementById("btnHelp").click(); await wait();
+  console.log("8 help open:", !d.getElementById("help").classList.contains("hidden"), "|", T("helpVer"));
+  key("Escape"); await wait(); console.log("  esc closes help:", d.getElementById("help").classList.contains("hidden"), "| hide calls:", global.hidden || 0);
+  key("Escape"); await wait(); console.log("  esc hides pane:", global.hidden);
+  assert.strictEqual(global.hidden, 1);
+  // shortcuts: other shortcut on same cell switches tab, same shortcut hides
+  global.hidden = 0;
+  w.document.dispatchEvent(new w.Event("visibilitychange"));
+  global.active = "Premissas!B4"; d.getElementById("btnUse").click(); await wait();
+  w.eval("void 0");
+  await fns.RastrearDeOndeVem(); await wait();
+  console.log("9 Ctrl+Q on same cell -> tab prec:", d.getElementById("tabPrec").classList.contains("active"), "| hidden:", global.hidden);
+  assert.ok(d.getElementById("tabPrec").classList.contains("active")); assert.strictEqual(global.hidden, 0);
+  await fns.RastrearDeOndeVem(); await wait();
+  console.log("  Ctrl+Q again -> hidden:", global.hidden);
+  assert.strictEqual(global.hidden, 1);
+  console.log("UI mock tests passed.");
+})().catch(e => { console.error("FAILED", e); process.exit(1); });

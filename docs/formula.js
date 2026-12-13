@@ -219,8 +219,15 @@
   }
 
   /** Text of a token for display: commas between arguments become semicolons. */
+  // Display in the computer's format. With a decimal comma (pt-BR and others), Excel shows
+  // "1,05" and separates arguments with ";". With a decimal point, formulas stay as written.
+  var DEC = ",";
+  function setDecimal(d) { DEC = d === "." ? "." : ","; }
   function displayText(t) {
-    if (t.type === "sep" && t.text === ",") return ";";
+    if (DEC === ",") {
+      if (t.type === "sep" && t.text === ",") return ";";
+      if (t.type === "number") return t.text.replace(".", ",");
+    }
     return t.text;
   }
 
@@ -278,7 +285,7 @@
         // Flag literal numbers that may be assumptions: not 0 or 1, and not a structural
         // argument such as ROUND digits or a VLOOKUP column index.
         var v = parseFloat(t.text);
-        if (!(v === 0 || v === 1) && !structural[t.start]) { out.hardcodedNumbers.push(t.text); out.hardStarts[t.start] = 1; }
+        if (!(v === 0 || v === 1) && !structural[t.start]) { out.hardcodedNumbers.push(displayText(t)); out.hardStarts[t.start] = 1; }
       } else if (t.type === "external") out.external.push(t.text);
       else if (t.type === "structured") out.structured.push(t.text);
     });
@@ -468,9 +475,30 @@
     return toSemicolons(String(formula).slice(node.start, node.end));
   }
 
+  /** Does a reference (A1, A1:C9, C:C, 5:5) on a sheet cover the target cell? */
+  function refCovers(address, sheet, target) {
+    if (unquoteSheet(String(sheet)) !== target.sheet) return false;
+    var t = /^([A-Z]+)(\d+)$/.exec(target.address);
+    if (!t) return false;
+    var tc = colToNum(t[1]), tr = +t[2];
+    var parts = address.replace(/\$/g, "").toUpperCase().split(":");
+    if (parts.length === 1) parts.push(parts[0]);
+    function pt(x) {
+      var m = /^([A-Z]*)(\d*)$/.exec(x);
+      if (!m) return null;
+      return { c: m[1] ? colToNum(m[1]) : null, r: m[2] ? +m[2] : null };
+    }
+    var a = pt(parts[0]), b = pt(parts[1]);
+    if (!a || !b) return false;
+    var c1 = a.c == null ? 1 : a.c, c2 = b.c == null ? 16384 : b.c;
+    var r1 = a.r == null ? 1 : a.r, r2 = b.r == null ? 1048576 : b.r;
+    return tc >= Math.min(c1, c2) && tc <= Math.max(c1, c2) && tr >= Math.min(r1, r2) && tr <= Math.max(r1, r2);
+  }
+
   var api = {
+    refCovers: refCovers,
     parse: parse, nodeText: nodeText,
-    tokenize: tokenize, toSemicolons: toSemicolons, displayText: displayText, analyze: analyze,
+    tokenize: tokenize, toSemicolons: toSemicolons, displayText: displayText, analyze: analyze, setDecimal: setDecimal,
     splitAddressList: splitAddressList, parseFullAddress: parseFullAddress, expandRange: expandRange,
     quoteSheet: quoteSheet, unquoteSheet: unquoteSheet, layout: layout, isValidCell: isValidCell, numToCol: numToCol
   };

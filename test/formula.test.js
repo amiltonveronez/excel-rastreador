@@ -13,7 +13,7 @@ assert.deepStrictEqual(refs('=IF(A1>0,"B2 text",C3)'), ["A1", "C3"]);
 assert.deepStrictEqual(refs("=A1#"), ["A1"]);
 const a = F.analyze("=Receita!C5*(1-TaxRate)*1.15+INDIRECT(\"A\"&B1)+[Book2.xlsx]Plan1!A1+Tabela1[Valor]");
 assert.deepStrictEqual(a.names.map(n => n.name), ["TaxRate"]);
-assert.deepStrictEqual(a.hardcodedNumbers, ["1.15"]);
+assert.deepStrictEqual(a.hardcodedNumbers, ["1,15"]);
 assert.deepStrictEqual(a.dynamic, ["INDIRECT"]);
 assert.strictEqual(a.external.length, 1);
 assert.strictEqual(a.structured.length, 1);
@@ -65,7 +65,14 @@ assert.strictEqual(F.parse("=SUM(1,2").type, "func"); // unbalanced does not thr
 console.log("All parser tests passed.");
 
 // v4.1: structural numbers (ROUND digits, lookup indexes) are not flagged as hard-coded
-assert.deepStrictEqual(F.analyze("=ROUND(A1*1.05,2)").hardcodedNumbers, ["1.05"]);
+assert.deepStrictEqual(F.analyze("=ROUND(A1*1.05,2)").hardcodedNumbers, ["1,05"]);
 assert.deepStrictEqual(F.analyze("=VLOOKUP(A1,B:D,3,FALSE)*12").hardcodedNumbers, ["12"]);
 assert.deepStrictEqual(F.analyze("=ROUND(-A1,-3)").hardcodedNumbers, []);
 console.log("Structural-number tests passed.");
+
+// v4.4: decimal comma in displayed formulas
+assert.strictEqual(F.toSemicolons("=B8*1.05+ROUND(A1,2)"), "=B8*1,05+ROUND(A1;2)");
+F.setDecimal(".");
+assert.strictEqual(F.toSemicolons("=B8*1.05+ROUND(A1,2)"), "=B8*1.05+ROUND(A1,2)");
+F.setDecimal(",");
+console.log("Decimal display tests passed.");
