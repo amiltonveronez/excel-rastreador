@@ -2,6 +2,19 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## 4.5 (13/12/2026), manifest 1.3 (sem troca)
+
+**Mudou**
+- Linhas e colunas ocultas (opção escolhida: reexibir automaticamente). A etiqueta "oculta" já aparece ao abrir a lista. Ao chegar na célula, o Rastreador mostra a linha ou coluna, que fica visível enquanto você rastreia (etiqueta "reexibida"). Tudo volta a ficar oculto ao fechar ou esconder o painel, numa nova análise ou no botão "ocultar de novo (N)", no topo. Se o Excel fechar antes, o painel oculta de novo na próxima vez que for aberto nesse arquivo.
+- Fórmulas que usam um nome (por exemplo TaxRate) também mostram o nome em negrito quando ele aponta para a célula analisada.
+
+**Roteiro de teste**
+1. Se Ctrl+Shift+Q ainda abrir "De onde vem": File > Options > Trust Center > Trust Center Settings > Trusted Add-in Catalogs, marque "Next time Office starts, clear all previously-started web add-ins cache", clique OK e reinicie o Excel. Depois: Ctrl+Q abre "De onde vem", Ctrl+Shift+Q abre "Para onde vai", e repetir o atalho fecha o painel.
+2. Oculte a coluna C da DRE e analise Premissas!B4 em "Para onde vai": C10 já deve aparecer com "oculta". Desça até ela: a coluna aparece, a etiqueta vira "reexibida" e surge "ocultar de novo (1)" no topo. Continue navegando e entre na C10: a coluna continua visível.
+3. Esc (ou "ocultar de novo"): a coluna volta a ficar oculta.
+4. Em "Para onde vai" da Premissas!B4, "TaxRate" aparece em negrito nas fórmulas.
+5. Acompanhar a planilha: ligue, feche o painel no X, clique em outras células e reabra. O painel deve continuar na célula de antes de fechar.
+
 ## 4.4 (13/12/2026), manifest 1.3
 
 **Mudou**

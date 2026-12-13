@@ -6,7 +6,7 @@
   <title>Rastreador de Fórmulas</title>
   <!-- Official Microsoft library for Office add-ins. The page loads nothing else from outside. -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <link rel="stylesheet" href="taskpane.css?v=4.4">
+  <link rel="stylesheet" href="taskpane.css?v=4.5">
 </head>
 <body>
   <header class="toolbar">
@@ -15,6 +15,7 @@
       <input type="checkbox" id="chkFollow"> Acompanhar a planilha
     </label>
     <span class="tools">
+      <button id="btnRehide" class="chip hidden"></button>
       <button id="btnReload" class="icon" title="Recarregar: busca a versão mais nova do painel e reinicia o Rastreador (útil também se algo travar)">↻</button>
       <button id="btnHelp" class="icon" title="Ajuda">ⓘ</button>
     </span>
@@ -26,7 +27,7 @@
     <p><b>Para onde vai:</b> lista as células que usam a analisada, por aba. Fórmulas copiadas aparecem juntas numa linha (▸ abre o grupo). Em cada fórmula, o trecho que aponta para a célula analisada fica em negrito.</p>
     <p><b>Até o fim:</b> botão ao lado das abas (ou tecla F). Em "De onde vem" mostra só os inputs que alimentam a célula por qualquer caminho; em "Para onde vai", só os destinos finais.</p>
     <p><b>Trilha:</b> os endereços no topo mostram o caminho percorrido; clique num deles para voltar.</p>
-    <p><b>Linhas e colunas ocultas:</b> aparece a etiqueta "oculta". Clique nela para reexibir enquanto olha a célula; ao sair, volta a ficar oculta.</p>
+    <p><b>Linhas e colunas ocultas:</b> a etiqueta "oculta" avisa. Ao chegar na célula, o Rastreador mostra a linha ou coluna e ela fica visível enquanto você rastreia. Tudo volta a ficar oculto ao fechar o painel, numa nova análise ou no botão "ocultar de novo", que aparece no topo.</p>
     <p><b>Editar a fórmula:</b> "Editar fórmula" ou duplo clique na fórmula. Nada muda até você clicar em Aplicar.</p>
     <p><b>Teclado:</b> com o painel em foco, ↑ ↓ escolhem (o Excel acompanha), → abre ou entra, ← fecha ou volta, Enter seleciona no Excel, Tab troca a aba, F liga "Até o fim", Esc esconde o painel.</p>
     <p><b>Atalhos no Excel:</b> Ctrl+Q abre "De onde vem" e Ctrl+Shift+Q abre "Para onde vai" da célula selecionada. Repetir o atalho fecha o painel; o outro atalho troca a aba.</p>
@@ -80,8 +81,8 @@
 
   <div id="loading" class="loading hidden">Carregando…</div>
 
-  <script src="formula.js?v=4.4"></script>
-  <script src="evaluator.js?v=4.4"></script>
-  <script src="taskpane.js?v=4.4"></script>
+  <script src="formula.js?v=4.5"></script>
+  <script src="evaluator.js?v=4.5"></script>
+  <script src="taskpane.js?v=4.5"></script>
 </body>
 </html>

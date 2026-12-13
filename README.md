@@ -12,7 +12,7 @@ Suplemento (add-in) para auditar modelos no Excel. Ele abre um painel lateral qu
 - **Atalhos no Excel** (exigem o manifest.xml da versão 1.3): **Ctrl+Q** abre "De onde vem" da célula selecionada, e **Ctrl+Shift+Q** abre "Para onde vai". Repetir o atalho fecha o painel; o outro atalho troca a aba. Se o Excel perguntar qual comando usar, escolha o Rastreador. Para desfazer essa escolha depois: na caixa de pesquisa do Excel (Tell Me), procure "Reset Office Add-in Shortcut Preferences".
 - **Fórmulas copiadas juntas:** em "Para onde vai", células com a mesma fórmula copiada (por exemplo DRE!C12:L12) aparecem numa linha só, que abre com ▸ ou →.
 - **Até o fim** (botão ou tecla F): em "De onde vem", lista só os inputs (valores digitados que chegam à célula por qualquer caminho); em "Para onde vai", só os destinos finais, confirmados com o Excel. Calcula quando você liga (desligar cancela), com limite de 5.000 células por consulta.
-- **Linhas e colunas ocultas:** etiqueta "oculta", que vira "reexibir" ao passar o mouse. O clique reexibe enquanto você olha a célula.
+- **Linhas e colunas ocultas:** etiqueta "oculta". Ao chegar na célula, o Rastreador mostra a linha ou coluna enquanto você rastreia e oculta de novo ao fechar o painel, numa nova análise ou em "ocultar de novo". Mostrar e ocultar entram no Ctrl+Z do Excel.
 - **Ajuda (ⓘ) e Recarregar (↻)** ficam no canto da barra do painel.
 - **Esc esconde o painel.** O botão Rastrear Fórmulas ou um atalho trazem de volta. Nas duas abas, a primeira linha é a célula analisada, e ← leva até ela.
 - **Aviso de atualização:** quando há um manifest novo (botão ou atalhos), o painel mostra um aviso com o link dos passos.

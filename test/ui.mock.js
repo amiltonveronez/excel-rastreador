@@ -46,7 +46,9 @@ global.cfs = [];
 function cfColl() { return { load() {}, items: [] }; }
 function makeRange(sheet, addr) {
   if (addr === undefined) return { conditionalFormats: cfColl() };
-  addr = addr.replace(/\$/g, ""); const cells = cellsOf(addr);
+  addr = addr.replace(/\$/g, "");
+  if (/^([A-Z]+:[A-Z]+|\d+:\d+)$/.test(addr)) return { set rowHidden(v) { global.log.push("rowHidden=" + v + " " + sheet + "!" + addr); }, set columnHidden(v) { global.log.push("colHidden=" + v + " " + sheet + "!" + addr); } };
+  const cells = cellsOf(addr);
   const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(addr); const c1 = colN(m[1]), r1 = +m[2], c2 = m[3] ? colN(m[3]) : c1, r2 = m[4] ? +m[4] : r1;
   const grid = fn => { const out = []; for (let r = r1; r <= r2; r++) { const row = []; for (let c = c1; c <= c2; c++) { const a = F.numToCol(c) + r; row.push(fn(get(sheet, a) || C("", "", ""), a)); } out.push(row); } return out; };
   return { _s: sheet, _a: addr, load() {}, cellCount: cells.length,
@@ -76,7 +78,7 @@ const ctx = {
     getActiveCell() { return { load() {}, address: global.active }; },
     onSelectionChanged: { add() {} },
     worksheets: { onChanged: { add(f) { global.onChanged = f; } }, load() {}, get items() { return Object.keys(book).map(n => ({ name: n, shapes: { load() {}, items: [] }, getRange: a => makeRange(n, a) })); }, getItem(n) { if (!book[n]) throw new Error("no sheet " + n); return { getRange: a => makeRange(n, a), getRanges: a => ({ select() { global.selected = n + "!" + a; } }), activate() {}, names: { getItemOrNullObject: () => nul } }; } },
-    names: { getItemOrNullObject: () => nul },
+    names: { load() {}, items: [{ name: "TaxRate", type: "Range", getRangeOrNullObject() { return { load() {}, isNullObject: false, address: "Premissas!$B$4" }; } }], getItemOrNullObject: () => nul },
     functions: new Functions()
   }
 };
@@ -106,16 +108,20 @@ const assert = require("assert");
   assert.deepStrictEqual([...d.querySelectorAll("#list b.hit")].map(b => b.textContent), ["Premissas!$B$4"]);
   key("ArrowDown"); key("ArrowRight"); await wait();
   console.log("2 expanded:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.4"', 'href="' + site + 'taskpane.css"'));
-  // E12 is in hidden column E
-  key("ArrowDown"); key("ArrowDown"); key("ArrowDown"); await wait(); await pause(100);
-  console.log("3 sel E12 tags:", rows().filter(r => r[0] === "*"));
-  const hid = d.querySelector("#list .sel .tag.hid");
-  hid.dispatchEvent(new w.MouseEvent("mouseenter")); console.log("  hover:", hid.textContent);
-  hid.click(); await wait(); console.log("  after click:", hid.textContent, global.log);
-  assert.deepStrictEqual(global.log, ["colHidden=false DRE!E12"]);
-  key("ArrowDown"); await wait(); console.log("  after leaving:", global.log);
-  assert.strictEqual(global.log[1], "colHidden=true DRE!E12");
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.5"', 'href="' + site + 'taskpane.css"'));
+  // E12 is in hidden column E: tagged before reaching it, shown automatically, hidden again on demand
+  console.log("3 tag before reaching:", rows().filter(r => r.includes("E12")));
+  assert.ok(rows().some(r => r.includes("E12") && r.includes("oculta")));
+  key("ArrowDown"); key("ArrowDown"); key("ArrowDown"); await wait(); await pause(350); await wait();
+  console.log("  reached E12:", rows().filter(r => r[0] === "*"), global.log);
+  assert.deepStrictEqual(global.log, ["colHidden=false DRE!E:E"]);
+  assert.ok(!d.getElementById("btnRehide").classList.contains("hidden"));
+  key("ArrowDown"); await wait(); await pause(350); await wait();
+  assert.strictEqual(global.log.length, 1);   // stays visible while tracing
+  d.getElementById("btnRehide").click(); await wait();
+  console.log("  after 'ocultar de novo':", global.log, rows().filter(r => r.includes("E12")));
+  assert.strictEqual(global.log[1], "colHidden=true DRE!E:E");
+  assert.ok(rows().some(r => r.includes("E12") && r.includes("oculta")));
   // drill into F12 then back: kept state
   key("ArrowRight"); await wait(); await wait();
   console.log("4 crumbs:", T("crumbs"));
@@ -127,7 +133,7 @@ const assert = require("assert");
   console.log("5 card:", T("formulaBox"), "| hint:", T("hints"));
   assert.strictEqual(T("formulaBox"), "=B8*1,05");
   console.log("  tree:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.4"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.5"', 'href="' + site + 'taskpane.css"'));
   const num = [...d.querySelectorAll("#formulaBox span")].find(x => x.textContent === "1,05");
   num.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true })); await wait();
   const box = d.getElementById("editBox");

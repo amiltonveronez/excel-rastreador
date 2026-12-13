@@ -17,7 +17,7 @@
   var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
   var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
   var MAX_INDENT = 7;
-  var VERSION = "4.4";
+  var VERSION = "4.5";
   var MANIFEST_LATEST = 3;   // must match "?mv=" in the manifest's taskpane URL
   var MAX_FINAL = 5000;      // cells read at most by "Até o fim"
   var MAX_DEP = 10000;       // dependents read (in blocks) per level
@@ -26,7 +26,7 @@
   var S = {
     path: [], tab: "prec", follow: false, hasDeps: false, suppressUntil: 0, selTimer: null, syncTimer: null,
     busy: 0, level: null, limit: PAGE, sel: -1, filter: "", renderId: 0, rows: [],
-    dec: null, grp: null, fnMap: null, cache: {}, ownWriteUntil: 0, unhidden: [], finalToken: 0
+    dec: null, grp: null, fnMap: null, cache: {}, ownWriteUntil: 0, unhidden: [], finalToken: 0, hiddenMap: {}, names: {}
   };
 
   // ---------- helpers ----------
@@ -155,6 +155,13 @@
         return ctx.sync();
       }).catch(function () { /* optional */ });
     }
+    restoreLeftovers();
+    loadNames();
+    $("btnRehide").onclick = function () { rehide(); };
+    if (Office.addin && Office.addin.onVisibilityModeChanged) {
+      try { Office.addin.onVisibilityModeChanged(function (a) { if (a.visibilityMode !== "Taskpane") rehide(); }); } catch (e) { /* */ }
+    }
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") rehide(); });
     loadCulture().then(function () { analyzeSelection(S.pendingTab || null); S.pendingTab = null; });
   });
 
@@ -195,7 +202,9 @@
       S.autoTab = !tab;
       S.final = false;
       S.cache = {};
+      S.hiddenMap = {};
       rehide();
+      loadNames();
       loadLevel();
     }).catch(function (e) { busy(false); showMsg(friendlyError(e), true); });
   }
@@ -234,6 +243,8 @@
             info.value = r.values[0][0];
             info.valueType = r.valueTypes[0][0];
             info.hidden = { row: r.rowHidden === true, col: r.columnHidden === true };
+            if (info.hidden.row || info.hidden.col) S.hiddenMap[key(info)] = info.hidden;
+            else delete S.hiddenMap[key(info)];
           } else {
             var x = extra[i];
             info.sum = x.sum.error ? null : x.sum.value;
@@ -348,13 +359,13 @@
     refs.forEach(function (r) { if (r.sheet === sheet && !seen[r.address]) { seen[r.address] = 1; addrs.push(r.address); } });
     S.suppressUntil = Date.now() + 1200;
     var changedSheet = S.excelSheet && S.excelSheet !== sheet;
-    return Excel.run(function (ctx) {
+    return autoUnhide(sheet, addrs).then(function () { return Excel.run(function (ctx) {
       var ws = ctx.workbook.worksheets.getItem(sheet);
       ws.activate();
       if (addrs.length === 1) ws.getRange(addrs[0]).select();
       else ws.getRanges(addrs.join(",")).select();
       return ctx.sync();
-    }).then(function () {
+    }); }).then(function () {
       S.excelSheet = sheet;
       // Changing the sheet can pull the keyboard to the grid: try to bring it back to the panel
       if (changedSheet) refocus();
@@ -446,7 +457,6 @@
     hideMsg();
     S.limit = PAGE; S.sel = -1; S.filter = ""; $("filter").value = "";
     renderCrumbs();
-    rehide();
     // A level already seen (going back) is shown from memory, as you left it
     var kept = navigated && S.cache[key(ref)];
     if (kept) { S.level = kept; S.final = false; showLevel(focusRef || kept.lastFocus, navigated); return; }
@@ -463,11 +473,14 @@
         var map = {};
         x[1].infos.forEach(function (i) { map[key(i)] = i; });
         var dep = buildList(depCells, map, ref.sheet);
+        return detectHidden(depCells.cells).then(function () {
+        if (myId !== S.renderId) return;
         S.level = { ref: ref, info: info, tree: x[0], dep: dep, infoMap: map, precCount: x[0] ? x[0].precCount : 0, openClusters: {} };
         S.cache[key(ref)] = S.level;
         // Only when no tab was asked for: a typed value has nothing in "De onde vem"
         if (!navigated && S.autoTab && S.tab === "prec" && !info.isFormula && dep.cellCount > 0) S.tab = "dep";
         showLevel(focusRef, navigated);
+        });
       });
     }).catch(function (e) { showMsg(friendlyError(e), true); })
       .then(function () { busy(false); });
@@ -913,7 +926,7 @@
             return toCheck.filter(function (c, k) { return !flags[k]; }).concat(cands.slice(MAX_CHECK));
           });
         }
-        return keepP.then(function (keep) {
+        return keepP.then(function (keep) { return detectHidden(keep).then(function () { return keep; }); }).then(function (keep) {
           var map = {};
           keep.forEach(function (i) { map[key(i)] = i; });
           res.list = buildList({ cells: keep.map(function (i) { return { sheet: i.sheet, address: i.address }; }), big: [], total: keep.length }, map, ref.sheet);
@@ -1014,7 +1027,7 @@
     if (isInput) row.appendChild(el("span", "tag", "input"));
     var cyclic = n.cellRef && S.path.some(function (p) { return key(p) === key(n.cellRef); });
     if (cyclic) row.appendChild(el("span", "tag cyc", "já na trilha"));
-    if (n.cellRef && n.info) hiddenTag(row, n.cellRef, n.info.hidden);
+    if (n.cellRef) hiddenTag(row, n.cellRef, knownHidden(n.cellRef.sheet, n.cellRef.address));
     row.appendChild(el("span", "v", n.resText));
     var canDrill = !!(n.cellRef && !cyclic && n.info && n.info.cells === 1 && !n.isRoot);
     var go = el("button", "go" + (canDrill ? "" : " off"), "›");
@@ -1051,7 +1064,7 @@
     row.appendChild(el("span", "x", label(ref, ref.sheet)));
     row.appendChild(el("span", "f", info.isFormula ? F.toSemicolons(info.formula) : ""));
     if (!info.isFormula && info.valueType !== "Empty") row.appendChild(el("span", "tag", "input"));
-    hiddenTag(row, ref, info.hidden);
+    hiddenTag(row, ref, knownHidden(ref.sheet, ref.address));
     row.appendChild(el("span", "v", describe(info)));
     row.appendChild(el("button", "go off", "›"));
     row.title = "Célula analisada. ← aqui volta ao nível anterior da trilha.";
@@ -1195,7 +1208,7 @@
       if (isInput) row.appendChild(el("span", "tag", "input"));
       if (tags[key(r.ref)]) row.appendChild(el("span", "tag", tags[key(r.ref)]));
       if (cyclic) row.appendChild(el("span", "tag cyc", "já na trilha"));
-      hiddenTag(row, r.ref, info && info.hidden);
+      hiddenTag(row, r.ref, knownHidden(r.ref.sheet, r.ref.address));
       row.appendChild(el("span", "v", info ? describe(info) : ""));
       var go = el("button", "go" + (canDrill ? "" : " off"), "›");
       go.title = "Entrar nesta célula (ela passa a ser a célula analisada)";
@@ -1214,40 +1227,66 @@
     var target = cur();
     F.tokenize(info.formula).forEach(function (t) {
       var txt = F.displayText(t);
-      if (t.type === "ref" && F.refCovers(t.address, t.sheet || sheet, target)) span.appendChild(el("b", "hit", txt));
+      var nm = t.type === "name" && S.names[String(t.name).toUpperCase()];
+      if ((t.type === "ref" && F.refCovers(t.address, t.sheet || sheet, target)) || (nm && F.refCovers(nm.address, nm.sheet, target))) span.appendChild(el("b", "hit", txt));
       else span.appendChild(document.createTextNode(txt));
     });
     return span;
   }
 
   // ---------- hidden rows and columns ----------
-  // The panel only tells: "oculta". Hovering turns it into "reexibir"; a click shows the row or
-  // column until the highlight leaves it (then it is hidden again). Only that click writes.
+  // When the highlight reaches a cell in a hidden row or column, the panel shows it (Excel
+  // follows) and keeps it visible while you trace. Everything it showed is hidden again when
+  // the panel is closed or hidden, when a new analysis starts, or with "ocultar de novo".
+  // The list is also kept in the browser storage, so leftovers are hidden next time.
+  function hiddenKey(sheet, kind, id) { return sheet + "|" + kind + "|" + id; }
+  function cellParts(address) { var m = /^([A-Z]+)(\d+)$/.exec(address); return m ? { col: m[1], row: m[2] } : null; }
+  function isShown(ref, hidden) {
+    var p = cellParts(ref.address);
+    if (!p || !hidden) return false;
+    var keys = S.unhidden.map(function (u) { return hiddenKey(u.sheet, u.kind, u.id); });
+    return (!hidden.row || keys.indexOf(hiddenKey(ref.sheet, "row", p.row)) >= 0) && (!hidden.col || keys.indexOf(hiddenKey(ref.sheet, "col", p.col)) >= 0);
+  }
   function hiddenTag(row, ref, hidden) {
     if (!hidden || !(hidden.row || hidden.col)) return null;
     var what = hidden.row && hidden.col ? "linha e coluna ocultas" : hidden.row ? "linha oculta" : "coluna oculta";
-    var t = el("button", "tag hid", "oculta");
-    t.title = "A " + what + " no Excel. Clique para reexibir enquanto você olha esta célula.";
-    t.onmouseenter = function () { if (!t.disabled) t.textContent = "reexibir"; };
-    t.onmouseleave = function () { if (!t.disabled) t.textContent = "oculta"; };
-    t.onclick = function (e) { e.stopPropagation(); unhide(ref, hidden, t); };
+    var shown = isShown(ref, hidden);
+    var t = el("span", "tag hid" + (shown ? " shown" : ""), shown ? "reexibida" : "oculta");
+    t.title = shown
+      ? "Estava " + what + ". O Rastreador mostrou para você ver; volta a ficar oculta ao fechar o painel, numa nova análise ou em \"ocultar de novo\"."
+      : "Está em " + what + " no Excel. Ao chegar nesta célula, o Rastreador mostra para você ver.";
     var v = row.querySelector(".v");
     row.insertBefore(t, v || null);
     return t;
   }
-  function unhide(ref, hidden, tagEl) {
-    rehide();
+  function knownHidden(sheet, address) {
+    var h = S.hiddenMap[sheet + "!" + address];
+    return h && (h.row || h.col) ? h : null;
+  }
+  /** Before Excel selects a hidden cell, show its row/column. */
+  function autoUnhide(sheet, addrs) {
+    var todo = [];
+    addrs.forEach(function (a) {
+      var h = knownHidden(sheet, a), p = cellParts(a);
+      if (!h || !p) return;
+      if (h.row) todo.push({ sheet: sheet, kind: "row", id: p.row });
+      if (h.col) todo.push({ sheet: sheet, kind: "col", id: p.col });
+    });
+    var have = S.unhidden.map(function (u) { return hiddenKey(u.sheet, u.kind, u.id); });
+    todo = todo.filter(function (u, i) { var k = hiddenKey(u.sheet, u.kind, u.id); return have.indexOf(k) < 0 && todo.findIndex(function (x) { return hiddenKey(x.sheet, x.kind, x.id) === k; }) === i; });
+    if (!todo.length) return Promise.resolve();
     return Excel.run(function (ctx) {
-      var r = ctx.workbook.worksheets.getItem(ref.sheet).getRange(ref.address);
-      if (hidden.row) r.rowHidden = false;
-      if (hidden.col) r.columnHidden = false;
+      todo.forEach(function (u) {
+        var ws = ctx.workbook.worksheets.getItem(u.sheet);
+        if (u.kind === "row") ws.getRange(u.id + ":" + u.id).rowHidden = false;
+        else ws.getRange(u.id + ":" + u.id).columnHidden = false;
+      });
       return ctx.sync();
     }).then(function () {
-      S.unhidden.push({ sheet: ref.sheet, address: ref.address, row: !!hidden.row, col: !!hidden.col });
-      if (tagEl) { tagEl.textContent = "reexibida"; tagEl.disabled = true; tagEl.title = "Volta a ficar oculta quando você sair desta linha."; }
-      goTo([ref]);
+      S.unhidden = S.unhidden.concat(todo);
+      saveUnhidden(); refreshHiddenUi();
     }).catch(function (e) {
-      showMsg("Não foi possível reexibir (a planilha pode estar protegida, ou a linha está escondida por um filtro). Detalhe: " + ((e && (e.message || e.code)) || e), true);
+      showMsg("Não foi possível mostrar a linha ou coluna oculta (a planilha pode estar protegida, ou a linha está escondida por um filtro). Detalhe: " + ((e && (e.message || e.code)) || e), true);
     });
   }
   function rehide() {
@@ -1255,30 +1294,81 @@
     var list = S.unhidden; S.unhidden = [];
     return Excel.run(function (ctx) {
       list.forEach(function (u) {
-        var r = ctx.workbook.worksheets.getItem(u.sheet).getRange(u.address);
-        if (u.row) r.rowHidden = true;
-        if (u.col) r.columnHidden = true;
+        var ws = ctx.workbook.worksheets.getItem(u.sheet);
+        if (u.kind === "row") ws.getRange(u.id + ":" + u.id).rowHidden = true;
+        else ws.getRange(u.id + ":" + u.id).columnHidden = true;
       });
       return ctx.sync();
-    }).catch(function () { /* best effort */ });
+    }).catch(function () { /* best effort */ }).then(function () { saveUnhidden(); refreshHiddenUi(); });
   }
-  /** Cells read in blocks don't know if they are hidden: ask when the row is highlighted. */
-  function checkHidden(model) {
-    // single cells only: unhiding a whole range and hiding it back could hide columns that were visible
-    if (!model || model.hiddenChecked || !model.ref || !model.el || model.kind === "group" || model.kind === "cluster") return;
-    if (!model.refs || model.refs.length !== 1 || model.refs[0].address.indexOf(":") >= 0) return;
-    model.hiddenChecked = true;
-    if (model.el.querySelector(".tag.hid")) return;
-    var refs = model.refs;
-    Excel.run(function (ctx) {
-      var rs = refs.map(function (r) { var x = ctx.workbook.worksheets.getItem(r.sheet).getRange(r.address); x.load("rowHidden,columnHidden"); return x; });
-      return ctx.sync().then(function () { return rs.map(function (x) { return { row: x.rowHidden !== false, col: x.columnHidden !== false }; }); });
-    }).then(function (hs) {
-      var h = { row: hs.some(function (x) { return x.row; }), col: hs.some(function (x) { return x.col; }) };
-      if (model.info) model.info.hidden = h;
-      if (h.row || h.col) hiddenTag(model.el, refs[0], h);
+  function storeKey() {
+    var url = "";
+    try { url = (Office.context.document && Office.context.document.url) || ""; } catch (e) { /* */ }
+    return "rastreador.reexibidas." + url;
+  }
+  function saveUnhidden() {
+    try { if (S.unhidden.length) localStorage.setItem(storeKey(), JSON.stringify(S.unhidden)); else localStorage.removeItem(storeKey()); } catch (e) { /* storage not available */ }
+  }
+  /** Hides again what an earlier session showed and could not hide (Excel closed meanwhile). */
+  function restoreLeftovers() {
+    try {
+      var raw = localStorage.getItem(storeKey());
+      if (raw) { S.unhidden = JSON.parse(raw) || []; rehide(); }
+    } catch (e) { /* */ }
+  }
+  function refreshHiddenUi() {
+    var b = $("btnRehide");
+    if (b) {
+      b.classList.toggle("hidden", !S.unhidden.length);
+      b.textContent = "ocultar de novo (" + S.unhidden.length + ")";
+      b.title = "O Rastreador mostrou " + S.unhidden.length + " linha(s)/coluna(s) que estavam ocultas. Clique para ocultar de novo agora.";
+    }
+    if (S.level) { var at = S.sel; renderList(); if (S.rows.length) select(Math.max(0, Math.min(at, S.rows.length - 1)), false); }
+  }
+  /** Finds which listed cells sit in hidden rows or columns (one read per row and column). */
+  function detectHidden(cells) {
+    var rows = {}, cols = {}, n = 0;
+    cells.forEach(function (c) {
+      var p = cellParts(c.address); if (!p) return;
+      var rk = c.sheet + "|" + p.row, ck = c.sheet + "|" + p.col;
+      if (!rows[rk] && n < 600) { rows[rk] = { sheet: c.sheet, addr: c.address }; n++; }
+      if (!cols[ck] && n < 600) { cols[ck] = { sheet: c.sheet, addr: c.address }; n++; }
+    });
+    var rk = Object.keys(rows), ck = Object.keys(cols);
+    if (!rk.length) return Promise.resolve();
+    return Excel.run(function (ctx) {
+      var rr = rk.map(function (k) { var x = ctx.workbook.worksheets.getItem(rows[k].sheet).getRange(rows[k].addr); x.load("rowHidden"); return x; });
+      var cc = ck.map(function (k) { var x = ctx.workbook.worksheets.getItem(cols[k].sheet).getRange(cols[k].addr); x.load("columnHidden"); return x; });
+      return ctx.sync().then(function () {
+        var hr = {}, hc = {};
+        rk.forEach(function (k, i) { if (rr[i].rowHidden === true) hr[k] = 1; });
+        ck.forEach(function (k, i) { if (cc[i].columnHidden === true) hc[k] = 1; });
+        cells.forEach(function (c) {
+          var p = cellParts(c.address); if (!p) return;
+          var h = { row: !!hr[c.sheet + "|" + p.row], col: !!hc[c.sheet + "|" + p.col] };
+          if (h.row || h.col) S.hiddenMap[c.sheet + "!" + c.address] = h;
+        });
+      });
     }).catch(function () { /* optional */ });
   }
+  /** Workbook names that point to a range, to recognize them inside formulas. */
+  function loadNames() {
+    return Excel.run(function (ctx) {
+      var names = ctx.workbook.names;
+      names.load("items/name,items/type");
+      return ctx.sync().then(function () {
+        var rs = names.items.filter(function (n) { return n.type === "Range"; }).map(function (n) {
+          var r = n.getRangeOrNullObject(); r.load("address"); return { name: n.name, r: r };
+        });
+        return ctx.sync().then(function () {
+          var map = {};
+          rs.forEach(function (x) { if (!x.r.isNullObject) { var p = F.parseFullAddress(x.r.address); map[x.name.toUpperCase()] = p; } });
+          S.names = map;
+        });
+      });
+    }).catch(function () { /* optional */ });
+  }
+
 
   function toggleCluster(c, focusChild) {
     if (S.filter) return;
@@ -1310,8 +1400,6 @@
     S.sel = idx;
     var r = rows[idx];
     r.el.classList.add("sel");
-    if (S.unhidden.length && !(r.refs || []).some(function (x) { return S.unhidden.some(function (u) { return u.sheet === x.sheet && u.address === x.address; }); })) rehide();
-    checkHidden(r);
     if (r.el.scrollIntoView) r.el.scrollIntoView({ block: "nearest" });
     $("preview").textContent = previewText(r);
     highlightFormula(r);
