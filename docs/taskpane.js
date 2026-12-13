@@ -17,7 +17,7 @@
   var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
   var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
   var MAX_INDENT = 7;
-  var VERSION = "4.2";
+  var VERSION = "4.3";
   var MANIFEST_LATEST = 2;   // must match "?mv=" in the manifest's taskpane URL
   var MAX_FINAL = 5000;      // cells read at most by "Até o fim"
 
@@ -65,11 +65,29 @@
   // ---------- keyboard shortcuts in Excel (need the manifest with shared runtime) ----------
   function shortcut(tab) {
     return function () {
-      var show = Office.addin && Office.addin.showAsTaskpane ? Office.addin.showAsTaskpane() : Promise.resolve();
-      return Promise.resolve(show).then(function () {
-        if (S.ready) analyzeSelection(tab); else S.pendingTab = tab;
+      // Same shortcut again, on the same cell and tab, with the panel open: hide the panel
+      var same = S.ready && S.visible && S.level && S.path.length === 1 && S.tab === tab ? activeRef() : Promise.resolve(null);
+      return same.then(function (ref) {
+        if (ref && key(ref) === key(S.path[0])) return hidePane();
+        var show = Office.addin && Office.addin.showAsTaskpane ? Office.addin.showAsTaskpane() : Promise.resolve();
+        return Promise.resolve(show).then(function () {
+          S.visible = true;
+          if (S.ready) analyzeSelection(tab); else S.pendingTab = tab;
+        });
       }).catch(function (e) { return e && e.code; });
     };
+  }
+  function activeRef() {
+    return Excel.run(function (ctx) {
+      var c = ctx.workbook.getActiveCell(); c.load("address");
+      return ctx.sync().then(function () { return F.parseFullAddress(c.address); });
+    }).catch(function () { return null; });
+  }
+  /** Hides the panel (Esc). It keeps its state, and the button or a shortcut brings it back. */
+  function hidePane() {
+    if (!(window.Office && Office.addin && Office.addin.hide)) return Promise.resolve();
+    clearTimeout(S.syncTimer);
+    return Promise.resolve(Office.addin.hide()).then(function () { S.visible = false; }).catch(function () { /* not available */ });
   }
   try {
     if (window.Office && Office.actions && Office.actions.associate) {
@@ -87,6 +105,13 @@
     }
     S.hasDeps = Office.context.requirements.isSetSupported("ExcelApi", "1.15");
     S.ready = true;
+    S.visible = true;
+    try {
+      if (Office.addin && Office.addin.onVisibilityModeChanged) {
+        Office.addin.onVisibilityModeChanged(function (a) { S.visible = a.visibilityMode === "Taskpane"; });
+      }
+    } catch (e) { /* older Office */ }
+    $("btnReload").onclick = reloadPane;
     $("btnUse").onclick = function () { analyzeSelection("prec"); };
     $("btnEdit").onclick = function () { openEditor(); };
     $("btnApply").onclick = applyEdit;
@@ -927,8 +952,24 @@
     select(idx, false);
   }
 
+  /** First row of "Para onde vai" and "Até o fim": the analyzed cell itself, as in "De onde vem". */
+  function appendRootRow(list) {
+    var info = S.level.info, ref = cur();
+    var row = el("div", "row trow root");
+    row.appendChild(el("span", "tg", ""));
+    row.appendChild(el("span", "x", label(ref, ref.sheet)));
+    if (info.isFormula) row.appendChild(el("span", "f", F.toSemicolons(info.formula)));
+    if (!info.isFormula && info.valueType !== "Empty") row.appendChild(el("span", "tag", "input"));
+    row.appendChild(el("span", "v", describe(info)));
+    row.appendChild(el("button", "go off", "›"));
+    row.title = "Célula analisada. ← aqui volta ao nível anterior da trilha.";
+    addRow(row, { kind: "root", ref: ref, refs: [ref], info: info });
+    list.appendChild(row);
+  }
+
   function renderDeps(list) {
     var L = S.level;
+    if (S.hasDeps) appendRootRow(list);
     if (!S.hasDeps) { $("filter").classList.add("hidden"); list.appendChild(el("div", "empty", "Esta versão do Excel não informa dependentes aos suplementos.")); return; }
     if (!L.dep.rows.length) { $("filter").classList.add("hidden"); list.appendChild(el("div", "empty", "Nenhuma célula usa esta. Tab volta para \"De onde vem\".")); return; }
     renderCellList(list, L.dep, L.infoMap);
@@ -939,6 +980,7 @@
   function renderFinal(list) {
     $("filter").classList.add("hidden");
     var dir = S.tab, L = S.level, myId = S.renderId;
+    appendRootRow(list);
     if (dir === "prec" && !L.info.isFormula) { list.appendChild(el("div", "empty", "A célula não tem fórmula: ela mesma é uma origem.")); return; }
     if (L[dir === "prec" ? "finalPrecRes" : "finalDepRes"]) return drawFinal(list, L[dir === "prec" ? "finalPrecRes" : "finalDepRes"], dir);
     list.appendChild(el("div", "empty", "Calculando… em modelos grandes pode levar alguns segundos. Clique em \"Até o fim\" de novo para cancelar."));
@@ -1005,7 +1047,7 @@
         $("list").focus();
       };
     }
-    if (!S.rows.length && S.filter) list.appendChild(el("div", "empty", "Nada encontrado com esse filtro."));
+    if (S.rows.length <= 1 && S.filter) list.appendChild(el("div", "empty", "Nada encontrado com esse filtro. Esc limpa o filtro."));
 
     function flushSheet() {
       if (!pendingSheet) return;
@@ -1103,7 +1145,15 @@
     });
   }
 
+  function reloadPane() {
+    // Loads the panel again from the site, to pick up a version published while it was open
+    var u = new URL(window.location.href);
+    u.searchParams.set("t", String(Date.now()));
+    window.location.replace(u.toString());
+  }
+
   function previewText(r) {
+    if (r.kind === "root") return fullLabel(r.ref) + (r.info && r.info.isFormula ? "  " + F.toSemicolons(r.info.formula) : "") + "  =  " + describe(r.info) + "  (célula analisada)";
     if (r.kind === "more") return "Enter ou → mostra mais itens.";
     if (r.kind === "cluster") return F.quoteSheet(r.cluster.sheet) + "!" + r.cluster.addrs.join(", ") + "  ·  " + r.cluster.cells.length + " células com a mesma fórmula copiada";
     if (r.kind === "tree") {
@@ -1122,6 +1172,13 @@
   }
 
   function onKey(e) {
+    if (e.key === "Escape") {
+      if (e.target && e.target.id === "editBox") return;
+      e.preventDefault();
+      if (S.filter) { S.filter = ""; $("filter").value = ""; S.limit = PAGE; S.sel = -1; renderList(); if (S.rows.length) select(0, false); $("list").focus(); return; }
+      hidePane();
+      return;
+    }
     if (!S.level) return;
     var t = e.target, tag = t && t.tagName;
     // On buttons, links and the editor, Tab and Enter keep their normal behavior
@@ -1143,6 +1200,7 @@
         } else if (r.kind === "cluster") {
           if (!r.open) toggleCluster(r.cluster); else moveTo(S.sel + 1);
         } else if (r.kind === "more") r.el.click();
+        else if (r.kind === "root") moveTo(S.sel + 1);
         else if (r.canDrill) drill(r.ref);
         break;
       case "ArrowLeft":
@@ -1159,11 +1217,13 @@
           }
         }
         if (r && r.kind === "cluster" && r.open && !S.filter) { toggleCluster(r.cluster); return; }
-        if (r && r.cluster) {
+        if (r && r.kind === "cell" && r.cluster) {
           var ci = -1;
           S.rows.forEach(function (x, i) { if (x.kind === "cluster" && x.cluster === r.cluster) ci = i; });
           if (ci >= 0) { moveTo(ci); return; }
         }
+        // In "Para onde vai" and "Até o fim", ← from any row goes to the analyzed cell first
+        if (r && r.kind !== "tree" && r.kind !== "root" && S.rows[0] && S.rows[0].kind === "root") { moveTo(0); return; }
         upTo(S.path.length - 2);
         break;
       case "Backspace":
