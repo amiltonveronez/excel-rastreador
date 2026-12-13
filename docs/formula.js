@@ -472,7 +472,7 @@
     parse: parse, nodeText: nodeText,
     tokenize: tokenize, toSemicolons: toSemicolons, displayText: displayText, analyze: analyze,
     splitAddressList: splitAddressList, parseFullAddress: parseFullAddress, expandRange: expandRange,
-    quoteSheet: quoteSheet, unquoteSheet: unquoteSheet, layout: layout, isValidCell: isValidCell
+    quoteSheet: quoteSheet, unquoteSheet: unquoteSheet, layout: layout, isValidCell: isValidCell, numToCol: numToCol
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.FormulaParser = api;

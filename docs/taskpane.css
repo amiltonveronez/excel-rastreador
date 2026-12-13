@@ -106,3 +106,14 @@ button.link:hover { text-decoration: underline; background: none; }
 .edit-buttons { display: flex; gap: 6px; }
 .edit-msg { color: #a4262c; font-size: 12px; margin-top: 6px; }
 .edit-msg:empty { display: none; }
+
+/* v4.2 */
+.tab-toggle { margin-left: auto; align-self: center; font-size: 11.5px; padding: 2px 8px; border: 1px solid #c8c8c8; border-radius: 10px; background: #fff; color: #555; }
+.tab-toggle.on { background: #217346; border-color: #217346; color: #fff; }
+.row.cluster { background: #f3f7f4; }
+.row .tag.same { background: #e1efe6; color: #1d5e3a; }
+.final-h { font-size: 12px; font-weight: 600; padding: 4px 6px 0; }
+.final-n { font-size: 11px; color: #777; padding: 0 6px 4px; }
+.upd-note { font-size: 12px; background: #eef4fb; border: 1px solid #c7dcf2; border-radius: 6px; padding: 6px 26px 6px 8px; margin: 6px 0; position: relative; }
+.upd-note .link { position: absolute; right: 4px; top: 3px; }
+.ver { color: #999; font-size: 11px; }

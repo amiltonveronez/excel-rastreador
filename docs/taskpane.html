@@ -14,11 +14,13 @@
     <label class="follow" title="Quando marcado, toda célula que você clicar na planilha passa a ser analisada automaticamente">
       <input type="checkbox" id="chkFollow"> Acompanhar a planilha
     </label>
-    <label class="follow" title="Pinta de lilás claro as células em foco (um formato condicional temporário, que não atrapalha os cliques). Some ao mudar de item, ao desmarcar esta opção e ao abrir o painel de novo. Enquanto ligado, o Excel considera o arquivo alterado.">
-      <input type="checkbox" id="chkPaint"> Destacar em lilás
-    </label>
   </header>
 
+  <div id="updNote" class="upd-note hidden">
+    Há uma atualização da instalação (manifest), que traz os atalhos Ctrl+Shift+Q e Ctrl+Shift+W.
+    O painel funciona sem ela. <a href="#" id="updLink">Ver como atualizar</a>
+    <button id="updClose" class="link" title="Fechar este aviso">✕</button>
+  </div>
   <div id="msg" class="msg hidden"></div>
 
   <main id="main" class="hidden">
@@ -49,6 +51,7 @@
       <div class="tabs" role="tablist">
         <button id="tabPrec" class="tab active" role="tab" title="Precedentes: células de onde esta puxa dados">De onde vem <span class="cnt" id="cntPrec"></span></button>
         <button id="tabDep" class="tab" role="tab" title="Dependentes: células que usam esta">Para onde vai <span class="cnt" id="cntDep"></span></button>
+        <button id="btnFinal" class="tab-toggle" aria-pressed="false">Até o fim</button>
       </div>
       <input id="filter" class="filter hidden" type="search" placeholder="Filtrar por endereço, aba ou fórmula">
       <div id="list" class="list" tabindex="0" aria-label="Lista do nível"></div>
@@ -58,7 +61,8 @@
     <p class="foot">
       <b>De onde vem</b> segue a fórmula: ▸ abre cada parte, com o resultado ao lado. <b>›</b> entra na célula (ela passa a ser a analisada). A trilha no topo leva de volta.<br>
       <b>Teclado</b> (clique no painel antes): ↑ ↓ escolhem (o Excel acompanha), → abre ou entra, ← fecha ou volta, Enter seleciona no Excel, Tab troca a aba.<br>
-      <b>Atalhos no Excel:</b> Ctrl+Shift+Q (de onde vem) e Ctrl+Shift+W (para onde vai).
+      <b>Até o fim</b> (ou tecla F) mostra só as origens finais ou os destinos finais. Fórmulas copiadas aparecem juntas: ▸ ou → abre o grupo.<br>
+      <b>Atalhos no Excel:</b> Ctrl+Shift+Q (de onde vem) e Ctrl+Shift+W (para onde vai). <span id="ver" class="ver"></span>
     </p>
   </main>
 

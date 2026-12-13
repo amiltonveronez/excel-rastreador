@@ -5,14 +5,14 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>b9a4835a-d143-4409-9576-dd11c31db28d</Id>
-  <Version>1.1.0.0</Version>
+  <Version>1.2.0.0</Version>
   <ProviderName>Amilton Veronez</ProviderName>
   <DefaultLocale>pt-BR</DefaultLocale>
   <DisplayName DefaultValue="Rastreador de Fórmulas"/>
   <Description DefaultValue="Mostra precedentes, dependentes e a composição da fórmula da célula selecionada, com navegação nível a nível."/>
   <IconUrl DefaultValue="https://amiltonveronez.github.io/excel-rastreador/assets/icon-32.png"/>
   <HighResolutionIconUrl DefaultValue="https://amiltonveronez.github.io/excel-rastreador/assets/icon-64.png"/>
-  <SupportUrl DefaultValue="https://amiltonveronez.github.io/excel-rastreador/taskpane.html"/>
+  <SupportUrl DefaultValue="https://amiltonveronez.github.io/excel-rastreador/"/>
   <Hosts>
     <Host Name="Workbook"/>
   </Hosts>
@@ -23,7 +23,7 @@
     </Sets>
   </Requirements>
   <DefaultSettings>
-    <SourceLocation DefaultValue="https://amiltonveronez.github.io/excel-rastreador/taskpane.html"/>
+    <SourceLocation DefaultValue="https://amiltonveronez.github.io/excel-rastreador/taskpane.html?mv=2"/>
   </DefaultSettings>
   <Permissions>ReadWriteDocument</Permissions>
   <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
@@ -76,7 +76,7 @@
         <bt:Image id="Icon.80" DefaultValue="https://amiltonveronez.github.io/excel-rastreador/assets/icon-80.png"/>
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="Taskpane.Url" DefaultValue="https://amiltonveronez.github.io/excel-rastreador/taskpane.html"/>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://amiltonveronez.github.io/excel-rastreador/taskpane.html?mv=2"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="GetStarted.Title" DefaultValue="Rastreador de Fórmulas instalado"/>
@@ -89,5 +89,5 @@
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>
-  <ExtendedOverrides Url="https://amiltonveronez.github.io/excel-rastreador/shortcuts.json"></ExtendedOverrides>
+  <ExtendedOverrides Url="https://amiltonveronez.github.io/excel-rastreador/shortcuts-v2.json"></ExtendedOverrides>
 </OfficeApp>

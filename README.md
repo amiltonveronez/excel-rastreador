@@ -9,14 +9,16 @@ Suplemento (add-in) para auditar modelos no Excel. Ele abre um painel lateral qu
 - **Navegação nível a nível com trilha.** Você entra em uma célula com › (ou duplo clique) e volta clicando na trilha do topo.
 - **Teclado** (com o painel em foco): ↑ ↓ escolhem, → entra, ← volta, Enter vai até a célula, Tab troca a aba.
 - **Editar a fórmula pelo painel:** "✎ Editar fórmula" (ou duplo clique numa referência da fórmula). Nada muda até você clicar em **Aplicar**, e "↶ Desfazer alteração" volta a fórmula anterior.
-- **Atalhos no Excel** (exigem o manifest.xml da versão 1.1): **Ctrl+Shift+Q** abre "De onde vem" da célula selecionada, e **Ctrl+Shift+W** abre "Para onde vai". Se o Excel perguntar qual comando usar, escolha o Rastreador. Para desfazer essa escolha depois: na caixa de pesquisa do Excel (Tell Me), procure "Reset Office Add-in Shortcut Preferences".
-- **Destacar em lilás** (opcional): pinta de lilás claro as células em foco, com um formato condicional temporário que não atrapalha os cliques e é apagado ao mudar de item.
+- **Atalhos no Excel** (exigem o manifest.xml da versão 1.2): **Ctrl+Shift+Q** abre "De onde vem" da célula selecionada, e **Ctrl+Shift+W** abre "Para onde vai". Se o Excel perguntar qual comando usar, escolha o Rastreador. Para desfazer essa escolha depois: na caixa de pesquisa do Excel (Tell Me), procure "Reset Office Add-in Shortcut Preferences".
+- **Fórmulas copiadas juntas:** em "Para onde vai", células com a mesma fórmula copiada (por exemplo DRE!C12:L12) aparecem numa linha só, que abre com ▸ ou →.
+- **Até o fim** (botão ou tecla F): em "De onde vem", lista só as origens finais (valores digitados que chegam à célula por qualquer caminho); em "Para onde vai", só os destinos finais. Calcula quando você liga, com limite de 5.000 células por consulta.
+- **Aviso de atualização:** quando há um manifest novo (botão ou atalhos), o painel mostra um aviso com o link dos passos.
 - **Modelos grandes:** agrupamento por aba, filtro e "mostrar mais".
 - **Alertas de auditoria:** número fixo dentro da fórmula, uso de INDIRECT/OFFSET (que o Excel não rastreia), links para outros arquivos.
 
 ## Segurança e privacidade
 
-- Não usa macros. As planilhas continuam .xlsx. O painel só grava na planilha quando você pede: "Aplicar" no editor de fórmula e o destaque lilás (temporário).
+- Não usa macros. As planilhas continuam .xlsx. O painel só grava na planilha quando você clica em "Aplicar" no editor de fórmula.
 - O painel roda em um ambiente isolado (sandbox) do Excel. Ele lê somente a pasta de trabalho aberta e não acessa outros arquivos do computador.
 - Os dados da planilha não saem do computador. A única coisa que o painel baixa da internet são os próprios arquivos e a biblioteca oficial da Microsoft (office.js).
 - O código é aberto e fica neste repositório.
@@ -54,6 +56,7 @@ Quando o código é atualizado aqui, o painel passa a usar a nova versão na pr�
 - Intervalos muito grandes: a árvore lista até 200 células por intervalo, e "Para onde vai" mostra 50 por vez (botão "Mostrar mais"). Valores e fórmulas são lidos para até 1.000 células por nível.
 - Ao trocar de aba, o Excel pode puxar o teclado para a planilha. O painel tenta pegar o foco de volta; se as setas pararem de responder no painel, clique nele.
 - Quando a parte destacada da fórmula envolve mais de uma aba, o Excel seleciona só as células da primeira.
+- "Até o fim" em "Para onde vai" decide o que é destino final lendo as referências escritas nas fórmulas; uma célula usada só por meio de um nome definido pode aparecer como final.
 
 ## Teste
 
