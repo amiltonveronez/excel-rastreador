@@ -11,6 +11,8 @@ assert.deepStrictEqual(refs("=SUM(A:A)+SUM(3:3)"), ["A:A", "3:3"]);
 assert.deepStrictEqual(refs("=Q1!A1+LOG10(B1)"), ["Q1!A1", "B1"]);
 assert.deepStrictEqual(refs('=IF(A1>0,"B2 text",C3)'), ["A1", "C3"]);
 assert.deepStrictEqual(refs("=A1#"), ["A1"]);
+assert.deepStrictEqual(refs("=Preço!B18+Seção!$D$4*Ação"), ["Preço!B18", "Seção!$D$4"]);
+assert.strictEqual(F.quoteSheet("Preço"), "Preço");
 const a = F.analyze("=Receita!C5*(1-TaxRate)*1.15+INDIRECT(\"A\"&B1)+[Book2.xlsx]Plan1!A1+Tabela1[Valor]");
 assert.deepStrictEqual(a.names.map(n => n.name), ["TaxRate"]);
 assert.deepStrictEqual(a.hardcodedNumbers, ["1,15"]);

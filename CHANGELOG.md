@@ -2,6 +2,32 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## 5.0 (14/12/2026), manifest 1.4 (sem troca)
+
+Ajustes do teste em modelos grandes.
+
+**Mudou**
+- "Até o fim" em "De onde vem": em vez de uma única consulta ao Excel (que chegou a travar o Excel por cerca de 10 minutos num modelo grande), o painel mapeia a cadeia por etapas, lendo as fórmulas. O Excel fica livre entre as etapas, os inputs aparecem à medida que são encontrados ("Mapeando…"), e no fim aparece "Mapeamento concluído em N s". Desligar "Até o fim" (botão ou F) para. Limite de segurança: 500 mil células.
+- Com "Até o fim" ligado, o número de cada aba conta o fim da cadeia: "(5 inputs)", "(88 finais)".
+- Grupo "mesma lógica": fórmulas iguais em que uma referência fixa ($) muda junto com a linha ou coluna (por exemplo $Z$8, $Z$9...) aparecem juntas, com etiqueta amarela e aviso de que vale conferir.
+- Fórmulas longas (mais de 90 caracteres): um argumento por linha, com recuo por nível; "Mostrar em uma linha" volta ao texto corrido.
+- INDEX, VLOOKUP, HLOOKUP e XLOOKUP: a árvore mostra a "célula retornada" (de onde veio o valor), com › para entrar nela. Só aparece quando o valor da célula confere com o resultado.
+
+**Roteiro de teste**
+1. No modelo que travou, a mesma célula com INDEX/MATCH, "De onde vem" + "Até o fim": o Excel deve continuar respondendo, a lista cresce aos poucos e termina com "Mapeamento concluído". Compare o número de inputs com o da versão anterior. Teste também desligar no meio (F).
+2. Com "Até o fim" ligado, o número nas abas muda para inputs/finais.
+3. O input com milhares de dependentes: a coluna que antes vinha célula a célula vira um grupo "mesma lógica".
+4. A fórmula longa de fluxo de caixa: aparece em linhas; teste "Mostrar em uma linha".
+5. Células com INDEX/MATCH: abra a árvore e veja a "célula retornada"; › leva até ela.
+
+## 4.9 (14/12/2026), manifest 1.4 (sem troca)
+
+**Corrigido**
+- Abas com acento sem aspas na fórmula (por exemplo =Preço!B18): o Rastreador lia só "o!B18", não achava a célula e mostrava a mesma referência de novo em "Outras células usadas". Agora nomes de abas e nomes definidos com acento (Preço, Seção, Ação) são lidos inteiros.
+
+**Roteiro de teste**
+1. Numa célula com fórmula do tipo =Aba!B18, em que o nome da aba tem acento, "De onde vem" deve mostrar só a célula, com o valor, sem o bloco "Outras células usadas".
+
 ## 4.8 (14/12/2026), manifest 1.4 (sem troca)
 
 **Resultado da 4.7:** atalhos funcionando. Na primeira vez, o Excel pergunta qual comando usar (Ctrl+Q: Análise Rápida; Ctrl+Shift+Q: um comando do próprio Excel). O suplemento não consegue pular essa pergunta; ela aparece uma vez por usuário.

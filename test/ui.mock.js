@@ -14,6 +14,11 @@ const book = {
 };
 "CDEF".split("").forEach(c => { book.DRE[c + "11"] = C("=Receita!" + c + "5", 1); book.DRE[c + "12"] = C("=" + c + "11*Premissas!$B$4", 0.34); });
 book.DRE.G12 = C("=SUM(C12:F12)", 500);
+// same logic with a fixed reference adjusted by hand on each row ($Z$8, $Z$9...)
+book.Premissas.B6 = C(85, 85, "85");
+book.Lista = { A1: C("a", "a"), A2: C("b", "b"), A3: C("c", "c"), B1: C(10, 10), B2: C(20, 20), B3: C(30, 30), D1: C('=INDEX(B1:B3,MATCH("c",A1:A3,0))', 30, "30"), D2: C('=VLOOKUP("b",A1:B3,2,FALSE)', 20, "20"), D3: C('=ROUND(IF(B1>INT(B2),0,SUMIFS(B1:B3,A1:A3,"Tipo A",B1:B3,">="&B1,B1:B3,"<"&(MIN(B2,INT(B3))+1)))+SUMIFS(B1:B3,A1:A3,"Tipo B",A1:A3,"Grupo"),2)', 0, "0") };
+book.Eventos = {};
+[8, 9, 10, 11].forEach(r => { book.Eventos["M" + r] = C("=IF(C" + r + ",Tab!$Z$" + r + "-Premissas!$C$19+Premissas!$B$6,0)", 0, "0"); });
 const colN = l => [...l].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
 function r1c1(f, addr) {
   if (typeof f !== "string") return f;
@@ -70,6 +75,9 @@ class Functions {}
 Functions.prototype.sum = r => ({ load() {}, value: nums(r).reduce((a, b) => a + b, 0) });
 Functions.prototype.count = r => ({ load() {}, value: nums(r).length });
 Functions.prototype.countA = r => ({ load() {}, value: nums(r).length });
+Functions.prototype.index = (r, i) => ({ load() {}, value: (get(r._s, cellsOf(r._a)[i - 1]) || {}).v });
+Functions.prototype.vlookup = () => ({ load() {}, value: 20 });
+Functions.prototype.match = (v, r, t) => ({ load() {}, value: cellsOf(r._a).findIndex(c => (get(r._s, c) || {}).v === v) + 1 });
 const nul = { isNullObject: true, load() {} };
 const ctx = {
   sync() { if (fail) { const f = fail; fail = null; return Promise.reject(f); } return Promise.resolve(); },
@@ -108,7 +116,7 @@ const assert = require("assert");
   assert.deepStrictEqual([...d.querySelectorAll("#list b.hit")].map(b => b.textContent), ["Premissas!$B$4"]);
   key("ArrowDown"); key("ArrowRight"); await wait();
   console.log("2 expanded:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.8"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.0"', 'href="' + site + 'taskpane.css"'));
   // E12 is in hidden column E: tagged before reaching it, shown automatically, hidden again on demand
   console.log("3 tag before reaching:", rows().filter(r => r.includes("E12")));
   assert.ok(rows().some(r => r.includes("E12") && r.includes("oculta")));
@@ -152,7 +160,7 @@ const assert = require("assert");
   console.log("5 card:", T("formulaBox"), "| hint:", T("hints"));
   assert.strictEqual(T("formulaBox"), "=B8*1,05");
   console.log("  tree:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.8"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.0"', 'href="' + site + 'taskpane.css"'));
   const num = [...d.querySelectorAll("#formulaBox span")].find(x => x.textContent === "1,05");
   num.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true })); await wait();
   const box = d.getElementById("editBox");
@@ -167,6 +175,8 @@ const assert = require("assert");
   key("f"); await wait(); await wait();
   console.log("6 final prec:", rows().slice(0, 3));
   assert.ok(rows()[1].startsWith("3 inputs"));
+  console.log("  tab count:", T("cntPrec"));
+  assert.strictEqual(T("cntPrec"), "(3 inputs)");
   key("Tab"); await wait(); await wait(); await wait();
   console.log("  final dep:", rows());
   key("f"); await wait();
@@ -202,5 +212,22 @@ const assert = require("assert");
   await p3; await p4; await wait();
   console.log("10 double calls: open then hide once -> hidden:", global.hidden);
   assert.strictEqual(global.hidden, 1);
+  // "mesma lógica" group
+  global.active = "Premissas!B6"; d.getElementById("btnUse").click(); await wait(); await wait();
+  console.log("11 similar group:", rows());
+  assert.ok(rows().some(r => r.includes("4 células · mesma lógica")));
+  // lookups: the returned cell
+  global.active = "Lista!D1"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
+  console.log("12 INDEX:", rows());
+  assert.ok(rows().some(r => r.includes("célula retornada: B3")));
+  global.active = "Lista!D2"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
+  console.log("  VLOOKUP:", rows());
+  assert.ok(rows().some(r => r.includes("célula retornada: B2")));
+  global.active = "Lista!D3"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
+  console.log("13 long formula lines:", d.querySelectorAll("#formulaBox .fline").length, "| button:", T("btnFmt"));
+  assert.ok(d.querySelectorAll("#formulaBox .fline").length > 3);
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/long.html", d.documentElement.outerHTML.replace(/href="taskpane.css[^"]*"/, 'href="' + site + 'taskpane.css"'));
+  d.getElementById("btnFmt").click(); await wait();
+  assert.strictEqual(d.querySelectorAll("#formulaBox .fline").length, 0);
   console.log("UI mock tests passed.");
 })().catch(e => { console.error("FAILED", e); process.exit(1); });

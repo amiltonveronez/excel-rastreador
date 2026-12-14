@@ -13,7 +13,7 @@
   var REF_BODY = new RegExp(
     "^(?:" + CELL + ":" + CELL + "|" + COL + ":" + COL + "|" + ROW + ":" + ROW + "|" + CELL + ")(?![A-Za-z0-9_(])"
   );
-  var WORD = /^[A-Za-z_\\][A-Za-z0-9_.\\]*/;
+  var WORD = /^[\p{L}_\\][\p{L}\p{N}_.\\]*/u;  // accents too (Preço, Seção)
   var CELL_ONLY = new RegExp("^" + CELL + "$");
   var MAX_COL = 16384;
 
@@ -64,7 +64,7 @@
   }
 
   function quoteSheet(name) {
-    if (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) && !isValidCell(name)) return name;
+    if (/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name) && !isValidCell(name)) return name;
     return "'" + name.replace(/'/g, "''") + "'";
   }
 
@@ -131,7 +131,7 @@
       if (c === "[") {
         // External workbook ([Book.xlsx]Sheet!A1) or structured reference ([@Col])
         var b = readBracket(s, i);
-        var tail = /^('(?:[^']|'')*'|[A-Za-z0-9_. ]+)?!/.exec(s.slice(b));
+        var tail = /^('(?:[^']|'')*'|[\p{L}\p{N}_. ]+)?!/u.exec(s.slice(b));
         if (tail) {
           var ext = b + tail[0].length;
           var m2 = REF_BODY.exec(s.slice(ext)) || WORD.exec(s.slice(ext));
@@ -157,7 +157,7 @@
         i += len; continue;
       }
 
-      if (c === "$" || /[A-Za-z_\\]/.test(c) || /\d/.test(c)) {
+      if (c === "$" || /[\p{L}_\\]/u.test(c) || /\d/.test(c)) {
         var rest = s.slice(i);
         // Row range like 1:3 or $1:$3
         var rowR = new RegExp("^" + ROW + ":" + ROW + "(?![A-Za-z0-9_(])").exec(rest);

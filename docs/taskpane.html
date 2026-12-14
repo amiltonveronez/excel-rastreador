@@ -6,7 +6,7 @@
   <title>Rastreador de Fórmulas</title>
   <!-- Official Microsoft library for Office add-ins. The page loads nothing else from outside. -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <link rel="stylesheet" href="taskpane.css?v=4.8">
+  <link rel="stylesheet" href="taskpane.css?v=5.0">
 </head>
 <body>
   <header class="toolbar">
@@ -23,9 +23,9 @@
 
   <div id="help" class="help hidden" role="dialog" aria-label="Ajuda">
     <div class="help-head"><b>Como usar o Rastreador</b><button id="helpClose" class="icon" title="Fechar (Esc)">✕</button></div>
-    <p><b>De onde vem:</b> segue a fórmula da célula. ▸ abre cada parte, com o resultado ao lado; › entra numa célula, que passa a ser a analisada.</p>
-    <p><b>Para onde vai:</b> lista as células que usam a analisada, por aba. Fórmulas copiadas aparecem juntas numa linha (▸ abre o grupo). Em cada fórmula, o trecho que aponta para a célula analisada fica em negrito.</p>
-    <p><b>Até o fim:</b> botão ao lado das abas (ou tecla F). Em "De onde vem" mostra só os inputs que alimentam a célula por qualquer caminho; em "Para onde vai", só os destinos finais.</p>
+    <p><b>De onde vem:</b> segue a fórmula da célula. ▸ abre cada parte, com o resultado ao lado; › entra numa célula, que passa a ser a analisada. Em INDEX, PROCV (VLOOKUP), PROCH (HLOOKUP) e PROCX (XLOOKUP), a linha "célula retornada" mostra de onde veio o valor. Fórmulas longas aparecem com um argumento por linha ("Mostrar em uma linha" volta ao texto corrido).</p>
+    <p><b>Para onde vai:</b> lista as células que usam a analisada, por aba. Fórmulas copiadas aparecem juntas numa linha (▸ abre o grupo). "Mesma lógica" junta fórmulas iguais em que uma referência fixa ($) muda de célula para célula: costuma ser ajuste à mão, vale conferir. Em cada fórmula, o trecho que aponta para a célula analisada fica em negrito.</p>
+    <p><b>Até o fim:</b> botão ao lado das abas (ou tecla F). Em "De onde vem" mostra só os inputs que alimentam a célula por qualquer caminho; em "Para onde vai", só os destinos finais. O número ao lado de cada aba passa a contar esse fim da cadeia. Em "De onde vem" o mapa é feito por etapas: a lista cresce enquanto o Excel continua livre, e desligar para.</p>
     <p><b>Trilha:</b> os endereços no topo mostram o caminho percorrido; clique num deles para voltar.</p>
     <p><b>Linhas e colunas ocultas:</b> a etiqueta "oculta" avisa. Ao chegar na célula, o Rastreador mostra a linha ou coluna e ela fica visível enquanto você rastreia. Ao apertar Esc, o painel pergunta: Enter oculta de novo, Esc mantém visíveis. Fechando no X, numa nova análise ou no botão "ocultar de novo" (no topo), elas voltam a ficar ocultas.</p>
     <p><b>Editar a fórmula:</b> "Editar fórmula" ou duplo clique na fórmula. Nada muda até você clicar em Aplicar.</p>
@@ -56,6 +56,7 @@
       <div class="edit-actions">
         <button id="btnEdit" class="link hidden" title="Alterar a fórmula desta célula. Nada muda até você clicar em Aplicar.">✎ Editar fórmula</button>
         <button id="btnUndo" class="link hidden">↶ Desfazer alteração</button>
+        <button id="btnFmt" class="link hidden" title="Fórmula longa: alterna entre um argumento por linha e o texto corrido">Mostrar em uma linha</button>
       </div>
       <div id="editPane" class="edit-pane hidden">
         <div class="edit-label">Antes: <span id="editBefore"></span></div>
@@ -82,8 +83,8 @@
 
   <div id="loading" class="loading hidden">Carregando…</div>
 
-  <script src="formula.js?v=4.8"></script>
-  <script src="evaluator.js?v=4.8"></script>
-  <script src="taskpane.js?v=4.8"></script>
+  <script src="formula.js?v=5.0"></script>
+  <script src="evaluator.js?v=5.0"></script>
+  <script src="taskpane.js?v=5.0"></script>
 </body>
 </html>
