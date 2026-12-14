@@ -6,7 +6,7 @@
   <title>Rastreador de Fórmulas</title>
   <!-- Official Microsoft library for Office add-ins. The page loads nothing else from outside. -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <link rel="stylesheet" href="taskpane.css?v=4.5">
+  <link rel="stylesheet" href="taskpane.css?v=4.6">
 </head>
 <body>
   <header class="toolbar">
@@ -27,10 +27,11 @@
     <p><b>Para onde vai:</b> lista as células que usam a analisada, por aba. Fórmulas copiadas aparecem juntas numa linha (▸ abre o grupo). Em cada fórmula, o trecho que aponta para a célula analisada fica em negrito.</p>
     <p><b>Até o fim:</b> botão ao lado das abas (ou tecla F). Em "De onde vem" mostra só os inputs que alimentam a célula por qualquer caminho; em "Para onde vai", só os destinos finais.</p>
     <p><b>Trilha:</b> os endereços no topo mostram o caminho percorrido; clique num deles para voltar.</p>
-    <p><b>Linhas e colunas ocultas:</b> a etiqueta "oculta" avisa. Ao chegar na célula, o Rastreador mostra a linha ou coluna e ela fica visível enquanto você rastreia. Tudo volta a ficar oculto ao fechar o painel, numa nova análise ou no botão "ocultar de novo", que aparece no topo.</p>
+    <p><b>Linhas e colunas ocultas:</b> a etiqueta "oculta" avisa. Ao chegar na célula, o Rastreador mostra a linha ou coluna e ela fica visível enquanto você rastreia. Ao apertar Esc, o painel pergunta: Enter oculta de novo, Esc mantém visíveis. Fechando no X, numa nova análise ou no botão "ocultar de novo" (no topo), elas voltam a ficar ocultas.</p>
     <p><b>Editar a fórmula:</b> "Editar fórmula" ou duplo clique na fórmula. Nada muda até você clicar em Aplicar.</p>
     <p><b>Teclado:</b> com o painel em foco, ↑ ↓ escolhem (o Excel acompanha), → abre ou entra, ← fecha ou volta, Enter seleciona no Excel, Tab troca a aba, F liga "Até o fim", Esc esconde o painel.</p>
-    <p><b>Atalhos no Excel:</b> Ctrl+Q abre "De onde vem" e Ctrl+Shift+Q abre "Para onde vai" da célula selecionada. Repetir o atalho fecha o painel; o outro atalho troca a aba.</p>
+    <p><b>Atalhos no Excel:</b> Ctrl+Q abre "De onde vem" e Ctrl+Shift+Q abre "Para onde vai" da célula selecionada. Repetir o atalho fecha o painel; o outro atalho troca a aba.<br>
+      <span id="keysNow" class="keys-now"></span> <button id="btnKeys" class="link" title="Pede ao Excel para usar Ctrl+Q e Ctrl+Shift+Q nos dois comandos do Rastreador">Ajustar para Ctrl+Q / Ctrl+Shift+Q</button></p>
     <p><b>Recarregar (↻):</b> busca a versão mais nova e reinicia o Rastreador.</p>
     <p class="help-ver"><span id="helpVer"></span> · <a href="https://amiltonveronez.github.io/excel-rastreador/" target="_blank" rel="noopener">página do Rastreador</a></p>
   </div>
@@ -81,8 +82,8 @@
 
   <div id="loading" class="loading hidden">Carregando…</div>
 
-  <script src="formula.js?v=4.5"></script>
-  <script src="evaluator.js?v=4.5"></script>
-  <script src="taskpane.js?v=4.5"></script>
+  <script src="formula.js?v=4.6"></script>
+  <script src="evaluator.js?v=4.6"></script>
+  <script src="taskpane.js?v=4.6"></script>
 </body>
 </html>

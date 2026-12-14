@@ -17,7 +17,7 @@
   var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
   var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
   var MAX_INDENT = 7;
-  var VERSION = "4.5";
+  var VERSION = "4.6";
   var MANIFEST_LATEST = 3;   // must match "?mv=" in the manifest's taskpane URL
   var MAX_FINAL = 5000;      // cells read at most by "Até o fim"
   var MAX_DEP = 10000;       // dependents read (in blocks) per level
@@ -67,6 +67,7 @@
   // ---------- keyboard shortcuts in Excel (need the manifest with shared runtime) ----------
   function shortcut(tab) {
     return function () {
+      S.lastShortcut = { tab: tab, at: new Date() };
       // Same shortcut again, on the same cell and tab, with the panel open: hide the panel
       // The other shortcut, on the same cell: switch tab
       var open = S.ready && S.visible && S.level && S.path.length === 1;
@@ -91,6 +92,15 @@
     }).catch(function () { return null; });
   }
   /** Hides the panel (Esc). It keeps its state, and the button or a shortcut brings it back. */
+  /** Esc with rows/columns shown by the panel: ask, inside the panel, what to do with them. */
+  function askRehide() {
+    S.askRehide = true;
+    var n = S.unhidden.length;
+    showMsg("O Rastreador mostrou " + n + (n === 1 ? " linha/coluna que estava oculta" : " linhas/colunas que estavam ocultas") + ". Enter: ocultar de novo e fechar. Esc: manter visíveis e fechar.", false);
+    $("msg").classList.add("ask");
+  }
+  function endAsk() { S.askRehide = false; $("msg").classList.remove("ask"); hideMsg(); }
+  function keepUnhidden() { endAsk(); S.unhidden = []; saveUnhidden(); refreshHiddenUi(); }
   function hidePane() {
     if (!(window.Office && Office.addin && Office.addin.hide)) return Promise.resolve();
     clearTimeout(S.syncTimer); clearTimeout(S.selTimer);
@@ -122,6 +132,7 @@
     } catch (e) { /* older Office */ }
     $("btnReload").onclick = reloadPane;
     $("btnHelp").onclick = function () { toggleHelp(); };
+    $("btnKeys").onclick = resetShortcuts;
     $("helpClose").onclick = function () { toggleHelp(false); };
     $("btnHelp").title = "Ajuda (Rastreador de Fórmulas, versão " + VERSION + ")";
     $("helpVer").textContent = "Versão " + VERSION;
@@ -1416,9 +1427,32 @@
     });
   }
 
+  // ---------- shortcut diagnosis: what Excel really has for our two actions ----------
+  var DEFAULT_KEYS = { RastrearDeOndeVem: "Ctrl+Q", RastrearParaOndeVai: "Ctrl+Shift+Q" };
+  function shortcutsApi() {
+    return window.Office && Office.actions && Office.actions.getShortcuts && Office.context.requirements.isSetSupported("KeyboardShortcuts", "1.1");
+  }
+  function showShortcuts() {
+    var box = $("keysNow");
+    if (!box) return;
+    var last = S.lastShortcut ? "Último atalho recebido: " + (S.lastShortcut.tab === "prec" ? "De onde vem" : "Para onde vai") + " às " + S.lastShortcut.at.toLocaleTimeString() + "." : "Nenhum atalho recebido desde que o painel abriu.";
+    if (!shortcutsApi()) { box.textContent = "Este Excel não informa os atalhos ativos ao suplemento. " + last; return; }
+    box.textContent = "Consultando…";
+    Promise.resolve(Office.actions.getShortcuts()).then(function (m) {
+      function show(v) { return v ? v.replace(/CTRL/i, "Ctrl").replace(/SHIFT/i, "Shift").replace(/ALT/i, "Alt") : "nenhum (conflito resolvido a favor de outro comando)"; }
+      box.textContent = "Atalhos ativos agora: De onde vem = " + show(m.RastrearDeOndeVem) + "; Para onde vai = " + show(m.RastrearParaOndeVai) + ". " + last;
+    }).catch(function (e) { box.textContent = "Não consegui consultar os atalhos (" + ((e && (e.message || e.code)) || e) + "). " + last; });
+  }
+  function resetShortcuts() {
+    if (!shortcutsApi() || !Office.actions.replaceShortcuts) { $("keysNow").textContent = "Este Excel não permite que o suplemento ajuste os atalhos."; return; }
+    Promise.resolve(Office.actions.replaceShortcuts(DEFAULT_KEYS)).then(function () { showShortcuts(); })
+      .catch(function (e) { $("keysNow").textContent = "O Excel recusou o ajuste dos atalhos (" + ((e && (e.message || e.code)) || e) + ")."; });
+  }
+
   function toggleHelp(show) {
     var h = $("help"), on = show == null ? h.classList.contains("hidden") : show;
     h.classList.toggle("hidden", !on);
+    if (on) showShortcuts();
     if (on) $("helpClose").focus(); else $("list").focus();
   }
 
@@ -1460,9 +1494,15 @@
       if (e.target && e.target.id === "editBox") return;
       e.preventDefault();
       if (!$("help").classList.contains("hidden")) { toggleHelp(false); return; }
+      if (S.askRehide) { keepUnhidden(); hidePane(); return; }   // second Esc: keep them visible
       if (S.filter) { S.filter = ""; $("filter").value = ""; S.limit = PAGE; S.sel = -1; renderList(); if (S.rows.length) select(0, false); $("list").focus(); return; }
+      if (S.unhidden.length) { askRehide(); return; }
       hidePane();
       return;
+    }
+    if (S.askRehide) {
+      if (e.key === "Enter") { e.preventDefault(); endAsk(); hidePane(); return; }   // hidePane hides them again
+      endAsk();
     }
     if (!$("help").classList.contains("hidden")) return;
     if (!S.level) return;

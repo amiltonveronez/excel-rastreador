@@ -2,6 +2,17 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## 4.6 (14/12/2026), manifest 1.3 (sem troca)
+
+**Mudou**
+- Ajuda (ⓘ): mostra os atalhos que o Excel realmente tem para o Rastreador e o último atalho recebido, com o botão "Ajustar para Ctrl+Q / Ctrl+Shift+Q", que pede ao Excel para usar essas teclas sem depender do cache.
+- Esc com linhas/colunas reexibidas pelo painel: o painel pergunta (Enter oculta de novo e fecha; Esc mantém visíveis e fecha). Fechar no X, nova análise e "ocultar de novo" continuam ocultando.
+
+**Roteiro de teste**
+1. ⓘ: leia a linha "Atalhos ativos agora" e me diga o que aparece. Depois clique em "Ajustar para Ctrl+Q / Ctrl+Shift+Q", feche a ajuda, clique numa célula da planilha e teste os dois atalhos.
+2. Se ainda falhar: ⓘ de novo, veja o "Último atalho recebido" logo depois de apertar cada atalho.
+3. Oculte uma coluna, navegue até ela (ela aparece), aperte Esc: a pergunta aparece. Teste Enter numa vez e Esc na outra.
+
 ## 4.5 (13/12/2026), manifest 1.3 (sem troca)
 
 **Mudou**

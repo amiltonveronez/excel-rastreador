@@ -108,7 +108,7 @@ const assert = require("assert");
   assert.deepStrictEqual([...d.querySelectorAll("#list b.hit")].map(b => b.textContent), ["Premissas!$B$4"]);
   key("ArrowDown"); key("ArrowRight"); await wait();
   console.log("2 expanded:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.5"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.6"', 'href="' + site + 'taskpane.css"'));
   // E12 is in hidden column E: tagged before reaching it, shown automatically, hidden again on demand
   console.log("3 tag before reaching:", rows().filter(r => r.includes("E12")));
   assert.ok(rows().some(r => r.includes("E12") && r.includes("oculta")));
@@ -118,6 +118,23 @@ const assert = require("assert");
   assert.ok(!d.getElementById("btnRehide").classList.contains("hidden"));
   key("ArrowDown"); await wait(); await pause(350); await wait();
   assert.strictEqual(global.log.length, 1);   // stays visible while tracing
+  key("Escape"); await wait();
+  console.log("  Esc with shown column asks:", T("msg"));
+  assert.ok(T("msg").includes("Enter: ocultar de novo"));
+  key("Enter"); await wait();
+  assert.strictEqual(global.log[1], "colHidden=true DRE!E:E");
+  global.log.splice(1); global.hidden = 0;
+  w.eval("void 0");
+  // show it again, then Esc twice keeps it visible
+  key("ArrowUp"); await wait(); await pause(350); key("ArrowDown"); await wait(); await pause(350); await wait();
+  console.log("  shown again:", global.log);
+  key("Escape"); await wait(); key("Escape"); await wait();
+  console.log("  Esc Esc keeps:", global.log, "hidden pane:", global.hidden);
+  assert.ok(!global.log.slice(2).some(x => x.startsWith("colHidden=true")));
+  global.log = ["colHidden=false DRE!E:E"]; global.hidden = 0;
+  // simulate showing once more for the button test
+  key("ArrowUp"); await wait(); await pause(350); key("ArrowDown"); await wait(); await pause(350); await wait();
+  global.log = global.log.slice(0, 1);
   d.getElementById("btnRehide").click(); await wait();
   console.log("  after 'ocultar de novo':", global.log, rows().filter(r => r.includes("E12")));
   assert.strictEqual(global.log[1], "colHidden=true DRE!E:E");
@@ -133,7 +150,7 @@ const assert = require("assert");
   console.log("5 card:", T("formulaBox"), "| hint:", T("hints"));
   assert.strictEqual(T("formulaBox"), "=B8*1,05");
   console.log("  tree:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.5"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=4.6"', 'href="' + site + 'taskpane.css"'));
   const num = [...d.querySelectorAll("#formulaBox span")].find(x => x.textContent === "1,05");
   num.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true })); await wait();
   const box = d.getElementById("editBox");
