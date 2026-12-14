@@ -17,8 +17,8 @@
   var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
   var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
   var MAX_INDENT = 7;
-  var VERSION = "4.6";
-  var MANIFEST_LATEST = 3;   // must match "?mv=" in the manifest's taskpane URL
+  var VERSION = "4.7";
+  var MANIFEST_LATEST = 4;   // must match "?mv=" in the manifest's taskpane URL
   var MAX_FINAL = 5000;      // cells read at most by "Até o fim"
   var MAX_DEP = 10000;       // dependents read (in blocks) per level
   var MAX_CHECK = 300;       // candidates checked with Excel for "destinos finais"
@@ -65,9 +65,26 @@
   }
 
   // ---------- keyboard shortcuts in Excel (need the manifest with shared runtime) ----------
-  function shortcut(tab) {
+  // Manifest 1.4 uses new action names. The old names (manifest 1.3 and before) may still have
+  // keys saved in Excel; with manifest 1.4 their calls are only logged, so they can't open the
+  // wrong tab. Each call is logged (help ⓘ shows the last ones), and a repeat within 350 ms or
+  // a call while another one is still running is ignored: one key press = one action.
+  var ACTIONS = { RastreadorPrecedentes: "prec", RastreadorDependentes: "dep" };
+  var OLD_ACTIONS = { RastrearDeOndeVem: "prec", RastrearParaOndeVai: "dep" };
+  function manifestVersion() {
+    try { return parseInt(new URLSearchParams(window.location.search).get("mv"), 10) || 0; } catch (e) { return 0; }
+  }
+  function logShortcut(tab, action, note) {
+    S.lastShortcut = { tab: tab, at: new Date() };
+    S.shortcutLog = (S.shortcutLog || []).concat([{ tab: tab, action: action, at: new Date(), note: note || "" }]).slice(-6);
+  }
+  function shortcut(tab, action, old) {
     return function () {
-      S.lastShortcut = { tab: tab, at: new Date() };
+      var now = Date.now();
+      if (old && manifestVersion() >= 4) { logShortcut(tab, action, "nome antigo, ignorado"); return Promise.resolve(); }
+      if (S.keyBusy || (S.keyAt && now - S.keyAt < 350)) { logShortcut(tab, action, "repetido, ignorado"); return Promise.resolve(); }
+      S.keyBusy = true; S.keyAt = now;
+      logShortcut(tab, action);
       // Same shortcut again, on the same cell and tab, with the panel open: hide the panel
       // The other shortcut, on the same cell: switch tab
       var open = S.ready && S.visible && S.level && S.path.length === 1;
@@ -77,12 +94,13 @@
           if (S.tab === tab) return hidePane();
           setTab(tab); $("list").focus(); return null;
         }
+        S.visible = true;
         var show = Office.addin && Office.addin.showAsTaskpane ? Office.addin.showAsTaskpane() : Promise.resolve();
         return Promise.resolve(show).then(function () {
-          S.visible = true;
           if (S.ready) analyzeSelection(tab); else S.pendingTab = tab;
         });
-      }).catch(function (e) { return e && e.code; });
+      }).catch(function (e) { return e && e.code; })
+        .then(function (r) { S.keyBusy = false; return r; });
     };
   }
   function activeRef() {
@@ -105,12 +123,17 @@
     if (!(window.Office && Office.addin && Office.addin.hide)) return Promise.resolve();
     clearTimeout(S.syncTimer); clearTimeout(S.selTimer);
     rehide();
-    return Promise.resolve(Office.addin.hide()).then(function () { S.visible = false; }).catch(function () { /* not available */ });
+    S.visible = false;
+    return Promise.resolve(Office.addin.hide()).catch(function () { /* not available */ });
   }
   try {
     if (window.Office && Office.actions && Office.actions.associate) {
-      Office.actions.associate("RastrearDeOndeVem", shortcut("prec"));
-      Office.actions.associate("RastrearParaOndeVai", shortcut("dep"));
+      Object.keys(ACTIONS).forEach(function (id) {
+        try { Office.actions.associate(id, shortcut(ACTIONS[id], id, false)); } catch (e) { /* older manifest */ }
+      });
+      Object.keys(OLD_ACTIONS).forEach(function (id) {
+        try { Office.actions.associate(id, shortcut(OLD_ACTIONS[id], id, true)); } catch (e) { /* newer manifest */ }
+      });
     }
   } catch (e) { /* older manifest: no shortcuts */ }
 
@@ -133,6 +156,7 @@
     $("btnReload").onclick = reloadPane;
     $("btnHelp").onclick = function () { toggleHelp(); };
     $("btnKeys").onclick = resetShortcuts;
+    $("btnKeysClear").onclick = clearShortcuts;
     $("helpClose").onclick = function () { toggleHelp(false); };
     $("btnHelp").title = "Ajuda (Rastreador de Fórmulas, versão " + VERSION + ")";
     $("helpVer").textContent = "Versão " + VERSION;
@@ -423,9 +447,7 @@
   /** The manifest (installation file) adds the button and the shortcuts. When a newer one
    *  exists, the panel shows a note with the steps to replace it. */
   function checkManifest() {
-    var mv = 0;
-    try { mv = parseInt(new URLSearchParams(window.location.search).get("mv"), 10) || 0; } catch (e) { mv = 0; }
-    if (mv >= MANIFEST_LATEST) return;
+    if (manifestVersion() >= MANIFEST_LATEST) return;
     $("updNote").classList.remove("hidden");
     $("updLink").onclick = function (e) {
       e.preventDefault();
@@ -1428,25 +1450,57 @@
   }
 
   // ---------- shortcut diagnosis: what Excel really has for our two actions ----------
-  var DEFAULT_KEYS = { RastrearDeOndeVem: "Ctrl+Q", RastrearParaOndeVai: "Ctrl+Shift+Q" };
+  function actionIds() { return manifestVersion() >= 4 ? ["RastreadorPrecedentes", "RastreadorDependentes"] : ["RastrearDeOndeVem", "RastrearParaOndeVai"]; }
+  function defaultKeys() { var ids = actionIds(), m = {}; m[ids[0]] = "Ctrl+Q"; m[ids[1]] = "Ctrl+Shift+Q"; return m; }
   function shortcutsApi() {
     return window.Office && Office.actions && Office.actions.getShortcuts && Office.context.requirements.isSetSupported("KeyboardShortcuts", "1.1");
+  }
+  function errText(e) { return (e && (e.message || e.code)) || String(e); }
+  function keyName(v) { return String(v).replace(/CTRL/i, "Ctrl").replace(/SHIFT/i, "Shift").replace(/ALT/i, "Alt"); }
+  function shortcutLogText() {
+    var log = S.shortcutLog || [];
+    if (!log.length) return "Nenhum atalho recebido desde que o painel abriu.";
+    return "Últimos atalhos recebidos: " + log.map(function (x) {
+      return x.at.toLocaleTimeString() + " " + (x.tab === "prec" ? "De onde vem" : "Para onde vai") + (x.note ? " (" + x.note + ")" : "");
+    }).join("; ") + ".";
   }
   function showShortcuts() {
     var box = $("keysNow");
     if (!box) return;
-    var last = S.lastShortcut ? "Último atalho recebido: " + (S.lastShortcut.tab === "prec" ? "De onde vem" : "Para onde vai") + " às " + S.lastShortcut.at.toLocaleTimeString() + "." : "Nenhum atalho recebido desde que o painel abriu.";
+    var last = shortcutLogText(), ids = actionIds();
     if (!shortcutsApi()) { box.textContent = "Este Excel não informa os atalhos ativos ao suplemento. " + last; return; }
     box.textContent = "Consultando…";
     Promise.resolve(Office.actions.getShortcuts()).then(function (m) {
-      function show(v) { return v ? v.replace(/CTRL/i, "Ctrl").replace(/SHIFT/i, "Shift").replace(/ALT/i, "Alt") : "nenhum (conflito resolvido a favor de outro comando)"; }
-      box.textContent = "Atalhos ativos agora: De onde vem = " + show(m.RastrearDeOndeVem) + "; Para onde vai = " + show(m.RastrearParaOndeVai) + ". " + last;
-    }).catch(function (e) { box.textContent = "Não consegui consultar os atalhos (" + ((e && (e.message || e.code)) || e) + "). " + last; });
+      function show(v) { return v ? keyName(v) : "nenhum (conflito resolvido a favor de outro comando)"; }
+      var text = "Atalhos ativos agora: De onde vem = " + show(m[ids[0]]) + "; Para onde vai = " + show(m[ids[1]]) + ".";
+      var olds = Object.keys(OLD_ACTIONS).filter(function (id) { return ids.indexOf(id) < 0 && m[id]; });
+      if (olds.length) text += " Nomes antigos ainda registrados: " + olds.map(function (id) { return (OLD_ACTIONS[id] === "prec" ? "De onde vem" : "Para onde vai") + " = " + keyName(m[id]); }).join("; ") + ".";
+      box.textContent = text + " " + last;
+      if (!Office.actions.areShortcutsInUse) return;
+      return Promise.resolve(Office.actions.areShortcutsInUse(["Ctrl+Q", "Ctrl+Shift+Q"])).then(function (r) {
+        var busy = (r || []).filter(function (x) { return x && x.inUse; }).map(function (x) { return keyName(x.shortcut); });
+        box.textContent = text + " Teclas também usadas por outro comando: " + (busy.length ? busy.join(", ") : "nenhuma") + ". " + last;
+      }).catch(function () { /* optional */ });
+    }).catch(function (e) { box.textContent = "Não consegui consultar os atalhos (" + errText(e) + "). " + last; });
   }
   function resetShortcuts() {
     if (!shortcutsApi() || !Office.actions.replaceShortcuts) { $("keysNow").textContent = "Este Excel não permite que o suplemento ajuste os atalhos."; return; }
-    Promise.resolve(Office.actions.replaceShortcuts(DEFAULT_KEYS)).then(function () { showShortcuts(); })
-      .catch(function (e) { $("keysNow").textContent = "O Excel recusou o ajuste dos atalhos (" + ((e && (e.message || e.code)) || e) + ")."; });
+    Promise.resolve(Office.actions.replaceShortcuts(defaultKeys())).then(function () { showShortcuts(); })
+      .catch(function (e) { $("keysNow").textContent = "O Excel recusou o ajuste dos atalhos (" + errText(e) + ")."; });
+  }
+  /** Removes keys saved by "Ajustar" (they stay in the user's Office settings and override the manifest). */
+  function clearShortcuts() {
+    if (!shortcutsApi() || !Office.actions.replaceShortcuts) { $("keysNow").textContent = "Este Excel não permite que o suplemento ajuste os atalhos."; return; }
+    var all = Object.keys(ACTIONS).concat(Object.keys(OLD_ACTIONS)), errs = [];
+    all.reduce(function (p, id) {
+      return p.then(function () {
+        var m = {}; m[id] = null;
+        return Promise.resolve(Office.actions.replaceShortcuts(m)).catch(function (e) { errs.push(errText(e)); });
+      });
+    }, Promise.resolve()).then(function () {
+      showShortcuts();
+      if (errs.length === all.length) $("keysNow").textContent = "O Excel não aceitou limpar os atalhos (" + errs[0] + ").";
+    });
   }
 
   function toggleHelp(show) {

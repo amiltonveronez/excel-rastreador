@@ -1,0 +1,10 @@
+{
+  "actions": [
+    { "id": "RastreadorPrecedentes", "type": "ExecuteFunction", "name": "Rastreador: de onde vem (precedentes)" },
+    { "id": "RastreadorDependentes", "type": "ExecuteFunction", "name": "Rastreador: para onde vai (dependentes)" }
+  ],
+  "shortcuts": [
+    { "action": "RastreadorPrecedentes", "key": { "default": "Ctrl+Q" } },
+    { "action": "RastreadorDependentes", "key": { "default": "Ctrl+Shift+Q" } }
+  ]
+}

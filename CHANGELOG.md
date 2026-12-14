@@ -2,6 +2,28 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## 4.7 (14/12/2026), manifest 1.4 (trocar)
+
+**Diagnóstico (com revisão de um subagente)**
+- A ajuda mostrou "Para onde vai = nenhum": o Excel guardou uma escolha antiga para Ctrl+Shift+Q. Na versão com manifest 1.2, Ctrl+Shift+Q era "De onde vem"; o comando tinha o mesmo nome interno e a escolha sobreviveu à troca de manifest e à limpeza do cache (o cache não guarda essas escolhas; elas ficam nas configurações do Office do usuário).
+- Ctrl+Shift+Q abria mas não fechava: provavelmente uma tecla chamava o painel duas vezes (a segunda chamada reabria o painel).
+- Ctrl+Q também é atalho do próprio Excel (Análise Rápida, ou Quick Analysis); por isso o Excel pode perguntar qual usar.
+
+**Mudou**
+- Manifest 1.4: comandos com nomes internos novos (RastreadorPrecedentes e RastreadorDependentes), sem as escolhas antigas. Teclas iguais: Ctrl+Q e Ctrl+Shift+Q. Com o manifest 1.4, os nomes antigos são só registrados e ignorados.
+- Uma tecla, uma ação: chamada repetida em menos de 0,35 s, ou enquanto a anterior roda, é ignorada.
+- Ajuda (ⓘ): últimos 6 atalhos recebidos (com "repetido" ou "nome antigo" quando ignorados), nomes antigos ainda registrados, teclas usadas também por outro comando, e o botão "Limpar ajustes" (apaga o que "Ajustar" guardou).
+- Rollback: manifest-1.3.xml (manifest 1.2 e shortcuts-v2.json removidos).
+
+**Roteiro de teste**
+1. No Excel, na caixa de pesquisa (Alt+Q), digite "Reset Office Add-ins shortcut preferences" e execute.
+2. Abra o painel, ⓘ, clique em "Limpar ajustes".
+3. Feche o Excel. Baixe o manifest.xml 1.4 do site e substitua o da pasta compartilhada.
+4. Abra o Excel. O aviso azul some se o manifest novo foi lido (se não sumir: Home > Add-ins > More Add-ins > SHARED FOLDER > Rastreador).
+5. Numa célula com fórmula: Ctrl+Q. Se o Excel perguntar entre Quick Analysis e Rastreador, escolha Rastreador. Depois Ctrl+Shift+Q e responda igual.
+6. Aperte cada atalho duas vezes: a segunda fecha. Ctrl+Q e depois Ctrl+Shift+Q na mesma célula: troca a aba.
+7. ⓘ: os dois atalhos devem ter tecla; mande print da linha "Atalhos ativos agora" e dos "Últimos atalhos recebidos".
+
 ## 4.6 (14/12/2026), manifest 1.3 (sem troca)
 
 **Mudou**
