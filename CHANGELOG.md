@@ -2,6 +2,22 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## 4.8 (14/12/2026), manifest 1.4 (sem troca)
+
+**Resultado da 4.7:** atalhos funcionando. Na primeira vez, o Excel pergunta qual comando usar (Ctrl+Q: Análise Rápida; Ctrl+Shift+Q: um comando do próprio Excel). O suplemento não consegue pular essa pergunta; ela aparece uma vez por usuário.
+
+**Regra para versões futuras:** nunca dar outra tecla ou outro papel a um nome interno de comando já publicado. Se as teclas mudarem, criar nomes novos. Conflitos com outros comandos se resolvem na pergunta do Excel, sem trocar o manifest.
+
+**Mudou**
+- "Acompanhar a planilha" virou "Seguir seleção".
+- Ajuda: "Limpar ajustes" em linha própria.
+- Linha de baixo do painel: em "Para onde vai", a referência à célula analisada fica em negrito, como na lista.
+
+**Roteiro de teste**
+1. Barra de cima numa linha só na sua largura de sempre.
+2. ⓘ: os dois botões dos atalhos em linhas separadas.
+3. Receita!C5, "Para onde vai", desça até D5: na linha de baixo, C5 em negrito.
+
 ## 4.7 (14/12/2026), manifest 1.4 (trocar)
 
 **Diagnóstico (com revisão de um subagente)**

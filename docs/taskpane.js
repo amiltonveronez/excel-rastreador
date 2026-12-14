@@ -17,7 +17,7 @@
   var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
   var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
   var MAX_INDENT = 7;
-  var VERSION = "4.7";
+  var VERSION = "4.8";
   var MANIFEST_LATEST = 4;   // must match "?mv=" in the manifest's taskpane URL
   var MAX_FINAL = 5000;      // cells read at most by "Até o fim"
   var MAX_DEP = 10000;       // dependents read (in blocks) per level
@@ -223,7 +223,7 @@
 
   // ---------- Excel reads ----------
   /** Starts from the active cell. With a tab (shortcuts), that tab is kept; without one
-   *  (button, "Acompanhar"), a typed value opens straight on "Para onde vai". */
+   *  (button, "Seguir seleção"), a typed value opens straight on "Para onde vai". */
   function analyzeSelection(tab) {
     busy(true);
     Excel.run(function (ctx) {
@@ -1434,7 +1434,7 @@
     var r = rows[idx];
     r.el.classList.add("sel");
     if (r.el.scrollIntoView) r.el.scrollIntoView({ block: "nearest" });
-    $("preview").textContent = previewText(r);
+    showPreview(r);
     highlightFormula(r);
     if (navigateNow) goTo(r.refs);
   }
@@ -1524,6 +1524,19 @@
     window.location.replace(u.toString());
   }
 
+  /** Bottom line. For a cell that uses the analyzed one, its reference is bold, as in the list. */
+  function showPreview(r) {
+    var box = $("preview");
+    if (r.kind !== "root" && r.kind !== "more" && r.kind !== "cluster" && r.kind !== "tree" && r.info && r.info.isFormula) {
+      box.textContent = "";
+      box.appendChild(document.createTextNode(fullLabel(r.ref) + "  "));
+      var f = formulaEl(r.info, r.ref.sheet); f.className = "";
+      box.appendChild(f);
+      box.appendChild(document.createTextNode("  →  " + describe(r.info)));
+      return;
+    }
+    box.textContent = previewText(r);
+  }
   function previewText(r) {
     if (r.kind === "root") return fullLabel(r.ref) + (r.info && r.info.isFormula ? "  " + F.toSemicolons(r.info.formula) : "") + "  =  " + describe(r.info) + "  (célula analisada)";
     if (r.kind === "more") return "Enter ou → mostra mais itens.";

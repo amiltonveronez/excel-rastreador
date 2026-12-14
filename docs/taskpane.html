@@ -6,13 +6,13 @@
   <title>Rastreador de Fórmulas</title>
   <!-- Official Microsoft library for Office add-ins. The page loads nothing else from outside. -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <link rel="stylesheet" href="taskpane.css?v=4.7">
+  <link rel="stylesheet" href="taskpane.css?v=4.8">
 </head>
 <body>
   <header class="toolbar">
     <button id="btnUse" class="primary" title="Começar a análise pela célula selecionada na planilha">Analisar seleção</button>
     <label class="follow" title="Quando marcado, toda célula que você clicar na planilha passa a ser analisada automaticamente">
-      <input type="checkbox" id="chkFollow"> Acompanhar a planilha
+      <input type="checkbox" id="chkFollow"> Seguir seleção
     </label>
     <span class="tools">
       <button id="btnRehide" class="chip hidden"></button>
@@ -31,7 +31,7 @@
     <p><b>Editar a fórmula:</b> "Editar fórmula" ou duplo clique na fórmula. Nada muda até você clicar em Aplicar.</p>
     <p><b>Teclado:</b> com o painel em foco, ↑ ↓ escolhem (o Excel acompanha), → abre ou entra, ← fecha ou volta, Enter seleciona no Excel, Tab troca a aba, F liga "Até o fim", Esc esconde o painel.</p>
     <p><b>Atalhos no Excel:</b> Ctrl+Q abre "De onde vem" e Ctrl+Shift+Q abre "Para onde vai" da célula selecionada. Repetir o atalho fecha o painel; o outro atalho troca a aba.<br>
-      <span id="keysNow" class="keys-now"></span> <button id="btnKeys" class="link" title="Pede ao Excel para usar Ctrl+Q e Ctrl+Shift+Q nos dois comandos do Rastreador">Ajustar para Ctrl+Q / Ctrl+Shift+Q</button> <button id="btnKeysClear" class="link" title="Apaga os atalhos guardados por &quot;Ajustar&quot; nas suas configurações do Office; voltam a valer os do manifest">Limpar ajustes</button></p>
+      <span id="keysNow" class="keys-now"></span> <button id="btnKeys" class="link" title="Pede ao Excel para usar Ctrl+Q e Ctrl+Shift+Q nos dois comandos do Rastreador">Ajustar para Ctrl+Q / Ctrl+Shift+Q</button><br><button id="btnKeysClear" class="link" title="Apaga os atalhos guardados por &quot;Ajustar&quot; nas suas configurações do Office; voltam a valer os do manifest">Limpar ajustes</button></p>
     <p><b>Recarregar (↻):</b> busca a versão mais nova e reinicia o Rastreador.</p>
     <p class="help-ver"><span id="helpVer"></span> · <a href="https://amiltonveronez.github.io/excel-rastreador/" target="_blank" rel="noopener">página do Rastreador</a></p>
   </div>
@@ -82,8 +82,8 @@
 
   <div id="loading" class="loading hidden">Carregando…</div>
 
-  <script src="formula.js?v=4.7"></script>
-  <script src="evaluator.js?v=4.7"></script>
-  <script src="taskpane.js?v=4.7"></script>
+  <script src="formula.js?v=4.8"></script>
+  <script src="evaluator.js?v=4.8"></script>
+  <script src="taskpane.js?v=4.8"></script>
 </body>
 </html>
