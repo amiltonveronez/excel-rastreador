@@ -18,7 +18,7 @@
   var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
   var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
   var MAX_INDENT = 7;
-  var VERSION = "5.0";
+  var VERSION = "5.1";
   var MANIFEST_LATEST = 4;   // must match "?mv=" in the manifest's taskpane URL
   var MAX_FINAL = 5000;      // cells read at most by "Até o fim"
   var MAX_DEP = 10000;       // dependents read (in blocks) per level
@@ -719,9 +719,13 @@
         if (!r) return null;
         return fetchInfos([r]).then(function (infos) {
           var inf = infos[0], res = fn.res;
-          if (!inf || !res || res.t === "unknown" || res.t === "range" || !sameValue(cellRes(inf), res)) return;
+          function usable(x) { return x && x.t !== "unknown" && x.t !== "range"; }
+          // Excel does not always compute INDEX for the panel: the analyzed cell's own value checks it then
+          if (!usable(res) && node.isRoot) res = cellRes(node.info);
+          if (!inf) return;
+          if (usable(res) && !sameValue(cellRes(inf), res)) return;
           var n = cellNode(inf, node);
-          n.text = "célula retornada: " + n.text;
+          n.text = (usable(res) ? "célula retornada: " : "célula indicada (não conferida): ") + n.text;
           n.returned = true;
           node.children.unshift(n);
         });

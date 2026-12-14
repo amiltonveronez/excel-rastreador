@@ -75,7 +75,7 @@ class Functions {}
 Functions.prototype.sum = r => ({ load() {}, value: nums(r).reduce((a, b) => a + b, 0) });
 Functions.prototype.count = r => ({ load() {}, value: nums(r).length });
 Functions.prototype.countA = r => ({ load() {}, value: nums(r).length });
-Functions.prototype.index = (r, i) => ({ load() {}, value: (get(r._s, cellsOf(r._a)[i - 1]) || {}).v });
+Functions.prototype.index = () => ({ load() {}, value: undefined });   // like Excel when it can't return the value
 Functions.prototype.vlookup = () => ({ load() {}, value: 20 });
 Functions.prototype.match = (v, r, t) => ({ load() {}, value: cellsOf(r._a).findIndex(c => (get(r._s, c) || {}).v === v) + 1 });
 const nul = { isNullObject: true, load() {} };
@@ -116,7 +116,7 @@ const assert = require("assert");
   assert.deepStrictEqual([...d.querySelectorAll("#list b.hit")].map(b => b.textContent), ["Premissas!$B$4"]);
   key("ArrowDown"); key("ArrowRight"); await wait();
   console.log("2 expanded:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.0"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.1"', 'href="' + site + 'taskpane.css"'));
   // E12 is in hidden column E: tagged before reaching it, shown automatically, hidden again on demand
   console.log("3 tag before reaching:", rows().filter(r => r.includes("E12")));
   assert.ok(rows().some(r => r.includes("E12") && r.includes("oculta")));
@@ -160,7 +160,7 @@ const assert = require("assert");
   console.log("5 card:", T("formulaBox"), "| hint:", T("hints"));
   assert.strictEqual(T("formulaBox"), "=B8*1,05");
   console.log("  tree:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.0"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.1"', 'href="' + site + 'taskpane.css"'));
   const num = [...d.querySelectorAll("#formulaBox span")].find(x => x.textContent === "1,05");
   num.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true })); await wait();
   const box = d.getElementById("editBox");

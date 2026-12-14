@@ -2,6 +2,14 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## 5.1 (14/12/2026), manifest 1.4 (sem troca)
+
+**Corrigido**
+- "Célula retornada" não aparecia quando o Excel não devolve ao painel o resultado do INDEX (acontece com intervalos em outra aba). Agora, na célula analisada, a conferência usa o próprio valor da célula; em partes internas da fórmula, sem como conferir, a linha aparece como "célula indicada (não conferida)".
+
+**Roteiro de teste**
+1. Uma célula com =INDEX(Aba!X1:X400;MATCH(...)) e outra com o MATCH trocado por um número: abra "De onde vem"; a primeira linha abaixo da célula deve ser "célula retornada: …", com o mesmo valor, e › leva até ela.
+
 ## 5.0 (14/12/2026), manifest 1.4 (sem troca)
 
 Ajustes do teste em modelos grandes.
