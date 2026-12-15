@@ -2,6 +2,41 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## 5.2 (15/12/2026), manifest 1.4 (sem troca)
+
+Itens da revisão independente e "Até o fim" por etapas também em "Para onde vai".
+
+**Mudou**
+- "Até o fim" em "Para onde vai": agora também mapeia por etapas, sem travar o Excel, com a lista crescendo aos poucos e "Mapeamento concluído" no fim. Destino final = célula que ninguém mais usa.
+- "Até o fim" em "De onde vem" mais rápido em somas corridas (cada linha somando do topo): o painel só lê a parte que ainda não leu. Áreas grandes são lidas em blocos, colunas inteiras são cortadas na área usada da aba, e o que o painel não consegue ler pela fórmula (INDIRECT, OFFSET, tabelas, matrizes dinâmicas) é perguntado ao Excel em lotes.
+- Arquivo de exemplo (Exemplo-Rastreador.xlsx) ganhou as abas Testes, Tabela, Acumulado e Oculta, com uma célula para cada item do roteiro.
+
+**Corrigido**
+- Links para outro arquivo com o caminho entre aspas ('C:\pasta\[Arquivo.xlsx]Aba'!A1) passam a ser reconhecidos como externos.
+- Fórmulas longas em linhas: o espaço que significa interseção (A1:C3 B2:B9) não some mais.
+- VLOOKUP/HLOOKUP com o 4º argumento vazio (…;2;) é tratado como busca exata, como o Excel faz.
+- INDEX numa área com várias linhas e colunas, informando só a linha: não mostra mais uma "célula retornada" errada.
+- "Mesma lógica": nomes de aba entre aspas que parecem referências (como 'R2 Dados') não confundem mais o agrupamento.
+- "Desfazer alteração": se a célula foi alterada no Excel depois da edição feita no painel, o painel avisa e pede um segundo clique antes de sobrescrever.
+- Ir para uma célula em aba oculta: mensagem clara em português em vez de erro técnico.
+- Mensagens de erro mais claras (célula ou aba apagada, área grande demais, aba protegida, Excel em modo de edição).
+- Números com separador de milhar em "Mostrar mais", "Outras células usadas" e contagens.
+- Filtro espera uma pausa na digitação antes de refazer a lista.
+- Arquivo ainda não salvo: o painel não guarda a lista de linhas reexibidas (não há como saber qual arquivo é).
+- "Para onde vai" com área de mais de 10 mil células: lê o começo em vez de pular a área inteira.
+- Removida a limpeza de destaques das versões 3.1 a 4.1 na abertura (não é mais necessária).
+- Dica do botão na faixa de opções cita os atalhos atuais (Ctrl+Q e Ctrl+Shift+Q). Só aparece se o manifest for reinstalado; não é preciso trocar agora.
+
+**Roteiro de teste** (baixe de novo o Exemplo-Rastreador.xlsx no site)
+1. Testes!B5 (INDEX com MATCH em outra aba), "De onde vem": a primeira linha abaixo da célula é "célula retornada: Tabela!B254", valor 259, e › leva até ela.
+2. Testes!B6 (INDEX com número fixo): mesma coisa, Tabela!B254.
+3. Testes!B7 (VLOOKUP com o 4º argumento vazio): "célula retornada: Tabela!B124", valor 129.
+4. Testes!B8 (usa Oculta!B5): clique na linha de Oculta!B5. Deve aparecer a mensagem de aba oculta, sem erro técnico.
+5. Testes!B9 ou Acumulado!B3004, "De onde vem" + "Até o fim": deve terminar em poucos segundos com 3.000 inputs.
+6. Premissas!B3, "Para onde vai" + "Até o fim": a lista cresce e termina com 2 destinos finais, DRE!C12 e 'Fluxo de Caixa'!B11; a aba mostra "(2 finais)".
+7. Desfazer seguro: em DRE!C8, edite a fórmula no painel (por exemplo troque 1,05 por 1,06) e aplique. Depois digite outro valor direto em DRE!C8 no Excel e clique em "Desfazer alteração": o painel avisa e só volta na segunda vez.
+8. Num modelo grande seu, repita "Até o fim" nos dois sentidos e compare tempo e contagens com a 5.0.
+
 ## 5.1 (14/12/2026), manifest 1.4 (sem troca)
 
 **Corrigido**

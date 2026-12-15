@@ -85,7 +85,7 @@
       </bt:ShortStrings>
       <bt:LongStrings>
         <bt:String id="GetStarted.Description" DefaultValue="Na guia Página Inicial, clique em Rastrear Fórmulas para abrir o painel."/>
-        <bt:String id="Button.Tooltip" DefaultValue="Abre o painel com a árvore da fórmula (de onde vem) e os dependentes (para onde vai). Atalhos: Ctrl+Alt+Shift+P e Ctrl+Alt+Shift+D."/>
+        <bt:String id="Button.Tooltip" DefaultValue="Abre o painel com a árvore da fórmula (de onde vem) e os dependentes (para onde vai). Atalhos: Ctrl+Q e Ctrl+Shift+Q."/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

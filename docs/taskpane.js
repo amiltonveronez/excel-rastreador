@@ -18,16 +18,14 @@
   var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
   var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
   var MAX_INDENT = 7;
-  var VERSION = "5.1";
+  var VERSION = "5.2";
   var MANIFEST_LATEST = 4;   // must match "?mv=" in the manifest's taskpane URL
-  var MAX_FINAL = 5000;      // cells read at most by "Até o fim"
   var MAX_DEP = 10000;       // dependents read (in blocks) per level
-  var MAX_CHECK = 300;       // candidates checked with Excel for "destinos finais"
 
   var S = {
     path: [], tab: "prec", follow: false, hasDeps: false, suppressUntil: 0, selTimer: null, syncTimer: null,
     busy: 0, level: null, limit: PAGE, sel: -1, filter: "", renderId: 0, rows: [],
-    dec: null, grp: null, fnMap: null, cache: {}, ownWriteUntil: 0, unhidden: [], finalToken: 0, hiddenMap: {}, names: {}
+    dec: null, grp: null, fnMap: null, cache: {}, unhidden: [], finalToken: 0, hiddenMap: {}, names: {}
   };
 
   // ---------- helpers ----------
@@ -40,7 +38,14 @@
   function showMsg(text, isErr) { var m = $("msg"); m.textContent = text; m.className = "msg" + (isErr ? " err" : ""); }
   function hideMsg() { $("msg").className = "msg hidden"; }
   function busy(on) { S.busy += on ? 1 : -1; $("loading").classList.toggle("hidden", S.busy <= 0); }
-  function friendlyError(e) { return "Algo deu errado ao ler a planilha: " + ((e && (e.message || e.code)) || String(e)); }
+  function friendlyError(e) {
+    var code = (e && e.code) || "", msg = (e && e.message) || "";
+    if (code === "ItemNotFound") return "O Excel não encontrou a célula ou a aba (talvez tenha sido apagada ou renomeada). Clique em ↻ ou selecione a célula de novo.";
+    if (code === "RequestPayloadSizeLimitExceeded" || code === "ResponsePayloadSizeLimitExceeded" || /payload/i.test(msg)) return "O intervalo é grande demais para o Excel entregar de uma vez. Tente uma área menor.";
+    if (code === "AccessDenied" || /protegid|protected/i.test(msg)) return "A aba está protegida, e o Excel não deixou fazer isso. Desproteja a aba e tente de novo.";
+    if (code === "InvalidOperationInCellEditMode") return "O Excel está no modo de edição de célula. Termine a edição (Enter ou Esc) e tente de novo.";
+    return "Algo deu errado ao ler a planilha: " + (msg || code || String(e));
+  }
 
   /** Number in the computer's format (decimal and thousands separators from Excel/Windows). */
   function fmtSecs(ms) { var t = Math.round(ms / 1000); return t < 60 ? t + " s" : Math.floor(t / 60) + " min " + (t % 60) + " s"; }
@@ -175,12 +180,16 @@
       if (e.key === "Escape") { e.preventDefault(); closeEditor(); }
     });
     $("chkFollow").onchange = function (e) { S.follow = e.target.checked; if (S.follow) analyzeSelection(); };
-    unpaintAll(); // remove highlights that versions 3.1 to 4.1 may have left in the file
     $("btnFinal").onclick = function () { setFinal(!S.final); };
     checkManifest();
     $("tabPrec").onclick = function () { setTab("prec"); };
     $("tabDep").onclick = function () { setTab("dep"); };
-    $("filter").oninput = function (e) { S.filter = e.target.value.trim().toLowerCase(); S.limit = PAGE; S.sel = -1; renderList(); };
+    var filterTimer = null;
+    $("filter").oninput = function (e) {
+      var v = e.target.value.trim().toLowerCase();
+      clearTimeout(filterTimer);
+      filterTimer = setTimeout(function () { S.filter = v; S.limit = PAGE; S.sel = -1; renderList(); }, 150);
+    };
     document.addEventListener("keydown", onKey);
     Excel.run(function (ctx) {
       ctx.workbook.onSelectionChanged.add(onSelectionChanged);
@@ -189,7 +198,7 @@
     // When the workbook changes, levels kept in memory are no longer trustworthy
     if (Office.context.requirements.isSetSupported("ExcelApi", "1.9")) {
       Excel.run(function (ctx) {
-        ctx.workbook.worksheets.onChanged.add(function () { if (Date.now() > S.ownWriteUntil) S.cache = {}; });
+        ctx.workbook.worksheets.onChanged.add(function () { S.cache = {}; });
         return ctx.sync();
       }).catch(function () { /* optional */ });
     }
@@ -399,52 +408,30 @@
     var changedSheet = S.excelSheet && S.excelSheet !== sheet;
     return autoUnhide(sheet, addrs).then(function () { return Excel.run(function (ctx) {
       var ws = ctx.workbook.worksheets.getItem(sheet);
-      ws.activate();
+      ws.load("visibility");
+      return ctx.sync().then(function () {
+        if (ws.visibility !== "Visible") {
+          var err = new Error("hidden"); err.hiddenSheet = ws.visibility; throw err;
+        }
+        ws.activate();
       if (addrs.length === 1) ws.getRange(addrs[0]).select();
       else ws.getRanges(addrs.join(",")).select();
       return ctx.sync();
+      });
     }); }).then(function () {
       S.excelSheet = sheet;
       // Changing the sheet can pull the keyboard to the grid: try to bring it back to the panel
       if (changedSheet) refocus();
-    }).catch(function (e) { showMsg(friendlyError(e), true); });
+    }).catch(function (e) {
+      if (e && e.hiddenSheet) showMsg("A aba " + sheet + " está " + (e.hiddenSheet === "VeryHidden" ? "muito oculta (só aparece pelo editor de macros)" : "oculta (botão direito numa aba > Reexibir)") + ", então o Excel não pode ir até ela. O painel continua mostrando os dados.", true);
+      else showMsg(friendlyError(e), true);
+    });
   }
   function refocus() {
     var a = document.activeElement;
     if (a && (a.id === "editBox" || a.id === "filter")) return;
     try { window.focus(); $("list").focus({ preventScroll: true }); } catch (e) { /* best effort */ }
     setTimeout(function () { try { if (document.activeElement !== $("editBox")) $("list").focus({ preventScroll: true }); } catch (e) { /* */ } }, 120);
-  }
-
-  // ---------- cleanup of highlights left by versions 3.1 to 4.1 ----------
-  // Those versions could paint the cells in focus (outline shapes, then a lilac conditional
-  // format). Both were dropped because every paint entered Excel's Ctrl+Z history. This only
-  // deletes what it finds, so a clean file is not touched.
-  var PAINT_MARK = "RastreadorDestaque";
-  function unpaintAll() {
-    if (!Office.context.requirements.isSetSupported("ExcelApi", "1.6")) return Promise.resolve();
-    return Excel.run(function (ctx) {
-      var sheets = ctx.workbook.worksheets;
-      sheets.load("items/name");
-      return ctx.sync().then(function () {
-        var colls = sheets.items.map(function (ws) { var c = ws.getRange().conditionalFormats; c.load("items/type"); return c; });
-        return ctx.sync().then(function () {
-          var customs = [];
-          colls.forEach(function (c) { c.items.forEach(function (cf) { if (cf.type === "Custom") { cf.custom.rule.load("formula"); customs.push(cf); } }); });
-          return ctx.sync().then(function () {
-            customs.forEach(function (cf) { if ((cf.custom.rule.formula || "").indexOf(PAINT_MARK) >= 0) cf.delete(); });
-            return ctx.sync();
-          });
-        });
-      }).then(function () {
-        if (!Office.context.requirements.isSetSupported("ExcelApi", "1.9")) return null;
-        var colls = sheets.items.map(function (ws) { var c = ws.shapes; c.load("items/name"); return c; });
-        return ctx.sync().then(function () {
-          colls.forEach(function (c) { c.items.forEach(function (sh) { if (sh.name.indexOf(PAINT_MARK + "_") === 0) sh.delete(); }); });
-          return ctx.sync();
-        });
-      });
-    }).catch(function () { /* optional */ });
   }
 
   /** The manifest (installation file) adds the button and the shortcuts. When a newer one
@@ -775,12 +762,14 @@
       var row = argNum(a[1]), col = a.length > 2 ? argNum(a[2]) : null;
       if (row == null) return Promise.resolve(null);
       if (b.r1 === b.r2 && col == null) return Promise.resolve(cellAt(rg.sheet, b, 1, row));  // one row: the number is the column
+      if (col == null && b.c1 !== b.c2) return Promise.resolve(null);  // 2D range with only a row: Excel returns the whole row
       return Promise.resolve(cellAt(rg.sheet, b, row, col == null ? 1 : col));
     }
     if (name === "VLOOKUP" || name === "HLOOKUP") {
       var t = argRange(a[1]), bt = t && bounds(t.address), look = argVal(a[0]), idx = argNum(a[2]);
       if (!bt || !look || idx == null) return Promise.resolve(null);
-      var exact = a.length > 3 ? argNum(a[3]) === 0 : false;
+      // A 4th argument left empty, as in VLOOKUP(x;T;2;), counts as FALSE: exact match
+      var exact = a.length > 3 ? (a[3] && a[3].type === "empty") || argNum(a[3]) === 0 : false;
       var v = name === "VLOOKUP";
       var first = v ? F.numToCol(bt.c1) + bt.r1 + ":" + F.numToCol(bt.c1) + bt.r2 : F.numToCol(bt.c1) + bt.r1 + ":" + F.numToCol(bt.c2) + bt.r1;
       return callExcel("Match", [look, { range: { sheet: t.sheet, address: first } }, { value: exact ? 0 : 1 }]).then(function (m) {
@@ -919,7 +908,9 @@
     var nums = [];
     var skel = String(f).split('"').map(function (part, i) {
       if (i % 2) return part;
-      return part.replace(/([RC])(\d+)/g, function (m, t, v, off, str) {
+      return part.split("'").map(function (seg, j) {
+      if (j % 2) return seg;   // a quoted sheet name, such as 'R2 Dados'
+      return seg.replace(/([RC])(\d+)/g, function (m, t, v, off, str) {
         var prev = off > 0 ? str.charAt(off - 1) : "", next = str.charAt(off + m.length);
         if (/[A-Za-z(_.]/.test(next) && !(t === "R" && next === "C")) return m;
         if (t === "R" && /[A-Za-z0-9_.\]]/.test(prev)) return m;
@@ -927,6 +918,7 @@
         nums.push({ t: t, v: +v });
         return t + "#";
       });
+      }).join("'");
     }).join('"');
     return { skel: skel, nums: nums };
   }
@@ -992,7 +984,16 @@
     areas.forEach(function (a) {
       var ex = F.expandRange(a.address, 1);
       if (!ex) { skippedAreas++; return; }          // whole column or row: not read cell by cell
-      if (count + ex.total > max) { skipped += ex.total; return; }
+      var room = max - count;
+      if (ex.total > room) {
+        // Too big for what is left: read the first rows that fit, count the rest as not read
+        var bb = bounds(a.address), width = bb ? bb.c2 - bb.c1 + 1 : 0, rows = width ? Math.floor(room / width) : 0;
+        if (rows < 1) { skipped += ex.total; return; }
+        var part = F.numToCol(bb.c1) + bb.r1 + ":" + F.numToCol(bb.c2) + (bb.r1 + rows - 1);
+        skipped += ex.total - rows * width; count += rows * width;
+        picked.push({ sheet: a.sheet, address: part });
+        return;
+      }
       count += ex.total; picked.push(a);
     });
     if (!picked.length) return Promise.resolve({ infos: [], skipped: skipped, skippedAreas: skippedAreas });
@@ -1023,44 +1024,6 @@
     });
   }
 
-  /** All precedents (or dependents) at every level, as Excel reports them. */
-  function fetchAllLinks(ref, dir) {
-    return Excel.run(function (ctx) {
-      var r = ctx.workbook.worksheets.getItem(ref.sheet).getRange(ref.address);
-      var w = dir === "prec" ? r.getPrecedents() : r.getDependents();
-      w.load("addresses");
-      return ctx.sync().then(function () {
-        var out = [], seen = {};
-        w.addresses.forEach(function (group) {
-          F.splitAddressList(group).forEach(function (a) {
-            var p = F.parseFullAddress(a, ref.sheet);
-            if (!seen[key(p)]) { seen[key(p)] = 1; out.push(p); }
-          });
-        });
-        return out;
-      });
-    }).catch(function (e) { if (e && e.code === "ItemNotFound") return []; throw e; });
-  }
-
-  /** Does Excel report any cell that uses this one? (Names, whole columns and tables included.) */
-  function hasDependents(ref) {
-    return Excel.run(function (ctx) {
-      var w = ctx.workbook.worksheets.getItem(ref.sheet).getRange(ref.address).getDirectDependents();
-      w.load("addresses");
-      return ctx.sync().then(function () { return w.addresses.length > 0; });
-    }).catch(function (e) { if (e && e.code === "ItemNotFound") return false; throw e; });
-  }
-  function checkAll(refs, token) {
-    var out = [], i = 0, BATCH = 15;
-    function next() {
-      if (token !== S.finalToken) return Promise.reject({ cancelled: true });
-      if (i >= refs.length) return Promise.resolve(out);
-      var part = refs.slice(i, i + BATCH); i += BATCH;
-      return Promise.all(part.map(hasDependents)).then(function (r) { r.forEach(function (v) { out.push(v); }); return next(); });
-    }
-    return next();
-  }
-
   /** Inputs: the typed values (and formulas with no reference to other cells) that feed the
    *  cell through any path. Final destinations: cells that use it, directly or not, and that
    *  no other cell uses (Excel confirms each one). */
@@ -1068,32 +1031,7 @@
     var L = S.level, ref = cur(), token = S.finalToken;
     var cacheKey = dir === "prec" ? "finalPrec" : "finalDep";
     if (L[cacheKey]) return L[cacheKey];
-    if (dir === "prec") { L[cacheKey] = mapPrecedents(ref, token, onProgress); return L[cacheKey]; }
-    L[cacheKey] = fetchAllLinks(ref, dir).then(function (areas) {
-      if (token !== S.finalToken) throw { cancelled: true };
-      return fetchBlocks(areas, MAX_FINAL).then(function (got) {
-        if (token !== S.finalToken) throw { cancelled: true };
-        var infos = got.infos, circular = infos.some(function (i) { return key(i) === key(ref); });
-        var res = { scanned: infos.length, skipped: got.skipped, skippedAreas: got.skippedAreas, circular: circular, unchecked: 0, tags: {}, done: true };
-        // first a quick pass on the formulas' text, then Excel confirms the candidates
-        var used = {};
-        infos.forEach(function (i) {
-          if (!i.isFormula) return;
-          F.analyze(i.formula).refs.forEach(function (t) {
-            var sh = t.sheet || i.sheet, ex = F.expandRange(t.address.replace(/\$/g, ""), MAX_EXPAND);
-            if (ex && ex.total <= MAX_EXPAND) ex.cells.forEach(function (c) { used[sh + "!" + c] = 1; });
-          });
-        });
-        var cands = infos.filter(function (i) { return !used[key(i)] && key(i) !== key(ref); });
-        var toCheck = cands.slice(0, MAX_CHECK);
-        res.unchecked = cands.length - toCheck.length;
-        return checkAll(toCheck, token).then(function (flags) {
-          return toCheck.filter(function (c, k) { return !flags[k]; }).concat(cands.slice(MAX_CHECK));
-        }).then(function (keep) { return detectHidden(keep).then(function () { return keep; }); }).then(function (keep) {
-          return finishList(res, keep, ref);
-        });
-      });
-    });
+    L[cacheKey] = dir === "prec" ? mapPrecedents(ref, token, onProgress) : mapDependents(ref, token, onProgress);
     return L[cacheKey];
   }
   function finishList(res, keep, ref) {
@@ -1107,59 +1045,94 @@
   /** "Até o fim" in "De onde vem": maps the whole chain step by step, reading the formulas
    *  (a few thousand cells per step). Excel stays free between steps, the list grows as the
    *  map advances, and turning "Até o fim" off stops it. Inputs: typed values, formulas with
-   *  no reference and links to other files. */
-  var MAP_STEP = 4000, MAP_MAX = 500000;
+   *  no reference and links to other files. Each cell is read once: a range that overlaps
+   *  cells already read (running totals like SUM($B$2:B9)) reads only the new part. */
+  var MAP_STEP = 4000, MAP_MAX = 500000, MAP_CHECKS = 60000000, MAP_BATCH = 400;
+  function areaBounds(a) { return bounds(a.address); }
+  function boundsAddr(b) { return F.numToCol(b.c1) + b.r1 + (b.r1 === b.r2 && b.c1 === b.c2 ? "" : ":" + F.numToCol(b.c2) + b.r2); }
   function mapPrecedents(ref, token, onProgress) {
-    var seenArea = {}, seenCell = {}, queue = [], fallback = [], inputs = [], t0 = Date.now();
-    var res = { scanned: 0, skipped: 0, skippedAreas: 0, circular: false, unchecked: 0, tags: {}, done: false, dynamic: 0 };
+    var seenArea = {}, seenCell = {}, queue = [], qi = 0, slices = [], fallback = [], inputs = [], t0 = Date.now(), checks = 0;
+    var res = { scanned: 0, skipped: 0, skippedAreas: 0, circular: false, unchecked: 0, tags: {}, done: false, dynamic: 0, found: 0 };
+    res.build = function () { finishList(res, inputs, ref); };
     function push(sheet, address) {
-      var a = { sheet: sheet, address: String(address).replace(/\$/g, "").toUpperCase() }, k = key(a);
+      var a = { sheet: sheet, address: String(address).replace(/\$/g, "").replace(/#$/, "").toUpperCase() }, k = key(a);
       if (seenArea[k]) return;
       seenArea[k] = 1; queue.push(a);
     }
-    function report() {
-      res.elapsed = Date.now() - t0;
-      finishList(res, inputs, ref);
-      if (onProgress) onProgress(res);
-    }
+    function addInput(inf) { inputs.push(inf); res.found = inputs.length; }
+    function report() { res.elapsed = Date.now() - t0; if (onProgress) onProgress(res); }
     function takeCell(inf) {
       var k = key(inf);
       if (seenCell[k]) return;
       seenCell[k] = 1;
       res.scanned++;
       if (k === key(ref)) { res.circular = true; return; }
-      if (!inf.isFormula) { if (inf.valueType !== "Empty") inputs.push(inf); return; }
+      if (!inf.isFormula) { if (inf.valueType !== "Empty") addInput(inf); return; }
       var an = F.analyze(inf.formula);
-      if (an.external.length) { res.tags[k] = "link externo"; inputs.push(inf); }
+      if (an.external.length) { res.tags[k] = "link externo"; addInput(inf); }
+      var local = an.funcs.indexOf("LET") >= 0 || an.funcs.indexOf("LAMBDA") >= 0;
       var follow = 0, needExcel = an.structured.length > 0 || an.dynamic.length > 0;
-      an.refs.forEach(function (t) { push(t.sheet || inf.sheet, t.address); follow++; });
+      an.refs.forEach(function (t) { push(t.sheet || inf.sheet, t.address); follow++; if (t.spill) needExcel = true; });
       an.names.forEach(function (t) {
         var nm = S.names[String(t.name).toUpperCase()];
-        if (nm) { push(nm.sheet, nm.address); follow++; } else needExcel = true;
+        if (nm) { push(nm.sheet, nm.address); follow++; } else if (!local) needExcel = true;   // LET/LAMBDA names are local
       });
       if (an.dynamic.length) res.dynamic++;
       if (needExcel) fallback.push(inf);
-      else if (!follow && !an.external.length) { res.tags[k] = "fórmula sem referência"; inputs.push(inf); }
+      else if (!follow && !an.external.length) { res.tags[k] = "fórmula sem referência"; addInput(inf); }
+    }
+    /** The part of an area not read yet (bounding box), or null when all of it was read. */
+    function unread(a) {
+      var b = areaBounds(a);
+      if (!b) return a;
+      var u = null;
+      for (var r = b.r1; r <= b.r2; r++) for (var c = b.c1; c <= b.c2; c++) {
+        checks++;
+        if (seenCell[a.sheet + "!" + F.numToCol(c) + r]) continue;
+        if (!u) u = { r1: r, r2: r, c1: c, c2: c };
+        else { u.r1 = Math.min(u.r1, r); u.r2 = Math.max(u.r2, r); u.c1 = Math.min(u.c1, c); u.c2 = Math.max(u.c2, c); }
+      }
+      if (!u) return null;
+      return { sheet: a.sheet, address: boundsAddr(u), b: u };
+    }
+    function nextArea() {
+      if (slices.length) return slices.pop();
+      while (qi < queue.length) {
+        var a = queue[qi++];
+        if (qi > 50000) { queue = queue.slice(qi); qi = 0; }   // keeps the queue small
+        if (!areaBounds(a)) return a;                          // whole column or row
+        var u = unread(a);
+        if (!u) continue;
+        var cols = u.b.c2 - u.b.c1 + 1, rows = Math.max(1, Math.floor(MAP_STEP / cols));
+        if ((u.b.r2 - u.b.r1 + 1) * cols <= MAP_STEP) return u;
+        // big area: read it in slices of rows
+        for (var r = u.b.r2; r >= u.b.r1; r -= rows) {
+          var sb = { r1: Math.max(u.b.r1, r - rows + 1), r2: r, c1: u.b.c1, c2: u.b.c2 };
+          slices.push({ sheet: u.sheet, address: boundsAddr(sb) });
+        }
+        return slices.pop();
+      }
+      return null;
     }
     function step() {
       if (token !== S.finalToken) return Promise.reject({ cancelled: true });
-      if (res.scanned >= MAP_MAX) { res.partial = true; res.done = true; report(); return Promise.resolve(res); }
-      if (!queue.length && fallback.length) {
-        // structured references, unknown names, INDIRECT/OFFSET: ask Excel for these cells
-        var part = fallback.splice(0, 15);
-        return Promise.all(part.map(function (c) { return fetchLinks(c, "prec").catch(function () { return []; }); }))
-          .then(function (lists) { lists.forEach(function (l) { l.forEach(function (a) { push(a.sheet, a.address); }); }); return step(); });
+      if (res.scanned >= MAP_MAX || checks >= MAP_CHECKS) { res.partial = true; res.done = true; report(); return Promise.resolve(res); }
+      var batch = [], whole = [], n = 0, a;
+      while (n < MAP_STEP && batch.length + whole.length < MAP_BATCH && (a = nextArea())) {
+        var ex = F.expandRange(a.address, 0);
+        if (!ex) whole.push(a); else { batch.push(a); n += ex.total; }
       }
-      if (!queue.length) { res.done = true; report(); return Promise.resolve(res); }
-      var batch = [], whole = [], n = 0;
-      while (queue.length && (n < MAP_STEP || !batch.length) && batch.length + whole.length < 800) {
-        var a = queue.shift(), ex = F.expandRange(a.address, 0);
-        if (!ex) { whole.push(a); continue; }
-        batch.push(a); n += ex.total;
+      if (!batch.length && !whole.length) {
+        if (!fallback.length) { res.done = true; report(); return Promise.resolve(res); }
+        // structured references, spill (#), unknown names, INDIRECT/OFFSET: Excel tells these
+        return linksMany(fallback.splice(0, 40), "prec").then(function (lists) {
+          lists.forEach(function (l) { l.forEach(function (x) { push(x.sheet, x.address); }); });
+          return step();
+        });
       }
       return readMapBatch(batch, whole).catch(function () {
         // one bad area (a deleted sheet, for example) must not stop the map: read them one by one
-        var all = batch.map(function (a) { return [[a], []]; }).concat(whole.map(function (a) { return [[], [a]]; }));
+        var all = batch.map(function (x) { return [[x], []]; }).concat(whole.map(function (x) { return [[], [x]]; }));
         return all.reduce(function (p, x) {
           return p.then(function () { return readMapBatch(x[0], x[1]).catch(function () { res.skippedAreas++; }); });
         }, Promise.resolve());
@@ -1167,42 +1140,112 @@
     }
     function readMapBatch(batch, whole) {
       return Excel.run(function (ctx) {
-        var ranges = batch.map(function (a) {
-          var r = ctx.workbook.worksheets.getItem(a.sheet).getRange(a.address);
+        var ranges = batch.map(function (x) {
+          var r = ctx.workbook.worksheets.getItem(x.sheet).getRange(x.address);
           r.load("formulas,valueTypes,text,values");
           return r;
         });
-        var cuts = whole.map(function (a) {
-          var ws = ctx.workbook.worksheets.getItem(a.sheet);
-          var x = ws.getRange(a.address).getIntersectionOrNullObject(ws.getUsedRange());
-          x.load("address");
-          return x;
+        var cuts = whole.map(function (x) {
+          var ws = ctx.workbook.worksheets.getItem(x.sheet);
+          var c = ws.getRange(x.address).getIntersectionOrNullObject(ws.getUsedRange(true));   // cells with values only
+          c.load("address");
+          return c;
         });
         return ctx.sync().then(function () {
-          batch.forEach(function (a, i) {
-            var r = ranges[i], m = /^([A-Z]+)(\d+)/.exec(a.address), c0 = colNum(m[1]), r0 = +m[2];
-            var mm = /:([A-Z]+)(\d+)$/.exec(a.address);
-            if (mm) { c0 = Math.min(c0, colNum(mm[1])); r0 = Math.min(r0, +mm[2]); }
+          batch.forEach(function (x, i) {
+            var r = ranges[i], b = areaBounds(x);
             r.formulas.forEach(function (row, y) {
-              row.forEach(function (f, x) {
+              row.forEach(function (f, xx) {
                 var isF = typeof f === "string" && f.charAt(0) === "=";
-                takeCell({ sheet: a.sheet, address: F.numToCol(c0 + x) + (r0 + y), cells: 1, isFormula: isF, formula: isF ? f : null,
-                  text: r.text[y][x], value: r.values[y][x], valueType: r.valueTypes[y][x] });
+                takeCell({ sheet: x.sheet, address: F.numToCol(b.c1 + xx) + (b.r1 + y), cells: 1, isFormula: isF, formula: isF ? f : null,
+                  text: r.text[y][xx], value: r.values[y][xx], valueType: r.valueTypes[y][xx] });
               });
             });
           });
-          whole.forEach(function (a, i) {
+          whole.forEach(function (x, i) {
             if (cuts[i].isNullObject) return;
-            var p = F.parseFullAddress(cuts[i].address, a.sheet);
+            var p = F.parseFullAddress(cuts[i].address, x.sheet);
             F.splitAddressList(p.address).forEach(function (piece) { push(p.sheet, piece); });
           });
         });
       });
     }
     return fetchLinks(ref, "prec").then(function (direct) {
-      direct.forEach(function (a) { push(a.sheet, a.address); });
+      direct.forEach(function (x) { push(x.sheet, x.address); });
       return step();
-    }).then(function (r) { return detectHidden(inputs).then(function () { finishList(r, inputs, ref); return r; }); });
+    }).then(function (r) { return detectHidden(inputs).then(function () { r.build(); return r; }); });
+  }
+
+  /** Direct precedents or dependents of many cells: one trip to Excel for all of them; if one
+   *  has none (Excel then fails the whole trip), they are asked again a few at a time. */
+  function linksMany(cells, dir) {
+    if (!cells.length) return Promise.resolve([]);
+    return Excel.run(function (ctx) {
+      var ws = cells.map(function (c) {
+        var r = ctx.workbook.worksheets.getItem(c.sheet).getRange(c.address);
+        var w = dir === "prec" ? r.getDirectPrecedents() : r.getDirectDependents();
+        w.load("addresses");
+        return w;
+      });
+      return ctx.sync().then(function () {
+        return ws.map(function (w, i) {
+          var out = [];
+          w.addresses.forEach(function (g) { F.splitAddressList(g).forEach(function (a) { out.push(F.parseFullAddress(a, cells[i].sheet)); }); });
+          return out;
+        });
+      });
+    }).catch(function () {
+      if (cells.length <= 15) return Promise.all(cells.map(function (c) { return fetchLinks(c, dir).catch(function () { return []; }); }));
+      var half = Math.ceil(cells.length / 2);
+      return Promise.all([linksMany(cells.slice(0, half), dir), linksMany(cells.slice(half), dir)]).then(function (x) { return x[0].concat(x[1]); });
+    });
+  }
+
+  /** "Até o fim" in "Para onde vai": walks the dependents level by level (Excel answers for
+   *  each cell). A cell that no other cell uses is a final destination. Same steps, progress
+   *  and stop as the map of "De onde vem". */
+  function mapDependents(ref, token, onProgress) {
+    var seen = {}, queue = [], qi = 0, finals = [], t0 = Date.now();
+    var res = { scanned: 0, skipped: 0, skippedAreas: 0, circular: false, unchecked: 0, tags: {}, done: false, found: 0, dirDep: true };
+    res.build = function () { finishList(res, finals, ref); };
+    function add(list) {
+      list.forEach(function (a) {
+        var ex = F.expandRange(a.address, MAP_MAX);
+        if (!ex) { res.skippedAreas++; return; }
+        ex.cells.forEach(function (c) {
+          var r = { sheet: a.sheet, address: c }, k = key(r);
+          if (k === key(ref)) { res.circular = true; return; }
+          if (!seen[k]) { seen[k] = 1; queue.push(r); }
+        });
+      });
+    }
+    function step() {
+      if (token !== S.finalToken) return Promise.reject({ cancelled: true });
+      if (res.scanned >= MAP_MAX) { res.partial = true; res.done = true; return Promise.resolve(res); }
+      var part = queue.slice(qi, qi + 60);
+      qi += part.length;
+      if (!part.length) { res.done = true; return Promise.resolve(res); }
+      return linksMany(part, "dep").then(function (lists) {
+        lists.forEach(function (l, i) {
+          res.scanned++;
+          if (!l.length) { finals.push(part[i]); res.found = finals.length; } else add(l);
+        });
+        res.elapsed = Date.now() - t0;
+        if (onProgress) onProgress(res);
+        return step();
+      });
+    }
+    return fetchLinks(ref, "dep").then(function (direct) { add(direct); return step(); }).then(function (r) {
+      // read the finals' formulas and values for the list
+      var areas = finals.map(function (c) { return { sheet: c.sheet, address: c.address }; });
+      var chunks = [];
+      for (var i = 0; i < areas.length; i += 500) chunks.push(areas.slice(i, i + 500));
+      return chunks.reduce(function (p, ch) {
+        return p.then(function (acc) { return fetchBlocks(ch, MAP_MAX).then(function (g) { return acc.concat(g.infos); }); });
+      }, Promise.resolve([])).then(function (keep) {
+        return detectHidden(keep).then(function () { finals = keep; r.build(); r.elapsed = Date.now() - t0; return r; });
+      });
+    });
   }
 
   // ---------- rendering ----------
@@ -1226,9 +1269,10 @@
     $("tabDep").disabled = !S.hasDeps;
     if (!S.hasDeps) $("tabDep").title = "Esta versão do Excel não informa dependentes aos suplementos (precisa do Microsoft 365 atualizado).";
     // With "Até o fim" on, each tab counts the end of the chain (inputs / final destinations)
-    var fp = L && S.final && (L.finalPrecRes || L.finalPrecPartial), fd = L && S.final && L.finalDepRes;
-    $("cntPrec").textContent = !L ? "" : fp ? "(" + fmtNum(fp.list.cellCount) + (fp.done ? "" : "…") + (fp.list.cellCount === 1 ? " input)" : " inputs)") : "(" + (L.precCount || 0) + ")";
-    $("cntDep").textContent = !(L && S.hasDeps) ? "" : fd ? "(" + fmtNum(fd.list.cellCount) + (fd.list.cellCount === 1 ? " final)" : " finais)") : "(" + L.dep.cellCount + ")";
+    var fp = L && S.final && (L.finalPrecRes || L.finalPart_prec), fd = L && S.final && (L.finalDepRes || L.finalPart_dep);
+    function cnt(r) { return r.done && r.list ? r.list.cellCount : r.found || 0; }
+    $("cntPrec").textContent = !L ? "" : fp ? "(" + fmtNum(cnt(fp)) + (fp.done ? "" : "…") + (cnt(fp) === 1 ? " input)" : " inputs)") : "(" + fmtNum(L.precCount || 0) + ")";
+    $("cntDep").textContent = !(L && S.hasDeps) ? "" : fd ? "(" + fmtNum(cnt(fd)) + (fd.done ? "" : "…") + (cnt(fd) === 1 ? " final)" : " finais)") : "(" + fmtNum(L.dep.cellCount) + ")";
     var fb = $("btnFinal");
     fb.classList.toggle("on", !!S.final);
     fb.setAttribute("aria-pressed", S.final ? "true" : "false");
@@ -1263,7 +1307,7 @@
     walk(L.tree.root);
     if (L.tree.extra.length) {
       if (!L.tree.extraNode) {
-        L.tree.extraNode = { depth: 0, text: "Outras células usadas (detectadas pelo Excel)", resText: L.tree.extra.length + " células", refs: L.tree.extra, expandable: true, childAsts: [], kind: "extra" };
+        L.tree.extraNode = { depth: 0, text: "Outras células usadas (detectadas pelo Excel)", resText: fmtNum(L.tree.extra.length) + " células", refs: L.tree.extra, expandable: true, childAsts: [], kind: "extra" };
       }
       walk(L.tree.extraNode);
     }
@@ -1353,29 +1397,27 @@
   /** "Até o fim" view, computed when switched on. Switching it off cancels. */
   function renderFinal(list) {
     $("filter").classList.add("hidden");
-    var dir = S.tab, L = S.level, myId = S.renderId, resKey = dir === "prec" ? "finalPrecRes" : "finalDepRes";
+    var dir = S.tab, L = S.level, myId = S.renderId, resKey = dir === "prec" ? "finalPrecRes" : "finalDepRes", partKey = "finalPart_" + dir;
     appendRootRow(list);
     if (dir === "prec" && !L.info.isFormula) { list.appendChild(el("div", "empty", "A célula não tem fórmula: ela mesma é um input.")); return; }
     if (L[resKey]) return drawFinal(list, L[resKey], dir);
-    if (dir === "prec" && L.finalPrecPartial) drawFinal(list, L.finalPrecPartial, dir);
-    else list.appendChild(el("div", "empty", dir === "prec"
-      ? "Mapeando a cadeia… os inputs aparecem aqui à medida que são encontrados. Para parar, desligue \"Até o fim\" (botão ou tecla F)."
-      : "Calculando… em modelos grandes pode levar alguns segundos. Para cancelar, desligue \"Até o fim\" (botão ou tecla F)."));
+    if (L[partKey] && L[partKey].list) drawFinal(list, L[partKey], dir);
+    else list.appendChild(el("div", "empty", "Mapeando a cadeia… " + (dir === "prec" ? "os inputs" : "os destinos finais") + " aparecem aqui à medida que são encontrados. O Excel continua livre. Para parar, desligue \"Até o fim\" (botão ou tecla F)."));
     if (L.finalBusy === dir) return;
     L.finalBusy = dir;
     busy(true);
-    var lastDraw = 0;
+    var lastDraw = Date.now();
     function progress(res) {
-      L.finalPrecPartial = res;
-      if (res.done || Date.now() - lastDraw < 700) return;
+      L[partKey] = res;
+      if (res.done || Date.now() - lastDraw < 1500) { if (S.final && S.tab === dir && S.level === L) renderTabs(); return; }
       lastDraw = Date.now();
-      if (S.final && S.tab === "prec" && S.level === L) redrawFinal();
+      if (S.final && S.tab === dir && S.level === L) { res.build(); redrawFinal(); }
     }
     computeFinal(dir, progress).then(function (res) {
-      L[resKey] = res; L.finalPrecPartial = null;
+      L[resKey] = res; L[partKey] = null;
       if (S.final && S.tab === dir && S.level === L) redrawFinal();
     }).catch(function (e) {
-      L[dir === "prec" ? "finalPrec" : "finalDep"] = null; L.finalPrecPartial = null;
+      L[dir === "prec" ? "finalPrec" : "finalDep"] = null; L[partKey] = null;
       if (!(e && e.cancelled) && S.final) showMsg(friendlyError(e), true);
     }).then(function () {
       L.finalBusy = null; busy(false);
@@ -1393,19 +1435,17 @@
     $("list").scrollTop = top;
   }
   function drawFinal(list, res, dir) {
-    var n = res.list.cellCount, head;
+    var n = res.list ? res.list.cellCount : res.found || 0, head;
     if (dir === "prec") head = n ? fmtNum(n) + (n === 1 ? " input alimenta" : " inputs alimentam") + " esta célula, por algum caminho." : "Nenhum input encontrado.";
     else if (n) head = fmtNum(n) + (n === 1 ? " destino final" : " destinos finais") + ": células no fim da cadeia, que nenhuma outra usa.";
     else head = res.circular ? "Cadeia circular: a cadeia volta para esta célula e não tem um fim." : (res.scanned ? "Nenhum destino final encontrado." : "Nenhum destino final: nenhuma célula usa esta.");
     var notes = [];
-    if (dir === "prec" && !res.done) head = "Mapeando… " + fmtNum(n) + (n === 1 ? " input encontrado" : " inputs encontrados") + " até agora.";
-    if (dir === "prec" && res.done && res.scanned > 2000) notes.push("Mapeamento concluído" + (res.elapsed ? " em " + fmtSecs(res.elapsed) : "") + ".");
+    if (!res.done) head = "Mapeando… " + fmtNum(n) + (dir === "prec" ? (n === 1 ? " input encontrado" : " inputs encontrados") : (n === 1 ? " destino final encontrado" : " destinos finais encontrados")) + " até agora.";
+    if (res.done && res.elapsed > 3000) notes.push("Mapeamento concluído em " + fmtSecs(res.elapsed) + ".");
     if (res.scanned) notes.push((res.done ? "Analisadas " : "Lidas até agora ") + fmtNum(res.scanned) + " células da cadeia.");
-    if (res.partial) notes.push("Parou em " + fmtNum(MAP_MAX) + " células, o limite de segurança: o resultado é parcial.");
+    if (res.partial) notes.push("Parou no limite de segurança (" + fmtNum(MAP_MAX) + " células): o resultado é parcial.");
     if (res.dynamic) notes.push(fmtNum(res.dynamic) + (res.dynamic === 1 ? " fórmula usa" : " fórmulas usam") + " INDIRECT ou OFFSET: o caminho delas pode estar incompleto.");
-    if (res.skipped) notes.push("Ficaram de fora " + fmtNum(res.skipped) + " células (limite de " + fmtNum(MAX_FINAL) + " por consulta).");
     if (res.skippedAreas) notes.push(dir === "prec" ? fmtNum(res.skippedAreas) + " intervalos não puderam ser lidos (por exemplo, aba que não existe mais)." : "Colunas ou linhas inteiras não foram lidas célula a célula.");
-    if (res.unchecked) notes.push(fmtNum(res.unchecked) + " candidatas não foram confirmadas pelo Excel (limite de " + MAX_CHECK + ").");
     if (res.circular && n) notes.push("A cadeia tem referência circular.");
     if (dir === "prec") notes.push("Números escritos dentro das fórmulas não entram.");
     list.appendChild(el("div", "final-h", head));
@@ -1446,7 +1486,7 @@
       shown++;
     });
     if (hidden) {
-      var more = el("button", "more", "Mostrar mais " + Math.min(PAGE, hidden) + " (restam " + hidden + ")");
+      var more = el("button", "more", "Mostrar mais " + fmtNum(Math.min(PAGE, hidden)) + " (restam " + fmtNum(hidden) + ")");
       list.appendChild(more);
       addRow(more, { kind: "more", refs: [] });
       more.onclick = function () {
@@ -1598,10 +1638,12 @@
   function storeKey() {
     var url = "";
     try { url = (Office.context.document && Office.context.document.url) || ""; } catch (e) { /* */ }
-    return "rastreador.reexibidas." + url;
+    return url ? "rastreador.reexibidas." + url : null; // unsaved file: nothing to tie it to
   }
   function saveUnhidden() {
-    try { if (S.unhidden.length) localStorage.setItem(storeKey(), JSON.stringify(S.unhidden)); else localStorage.removeItem(storeKey()); } catch (e) { /* storage not available */ }
+    var k = storeKey();
+    if (!k) return;
+    try { if (S.unhidden.length) localStorage.setItem(k, JSON.stringify(S.unhidden)); else localStorage.removeItem(k); } catch (e) { /* storage not available */ }
   }
   /** Hides again what an earlier session showed and could not hide (Excel closed meanwhile). */
   function restoreLeftovers() {
@@ -1945,8 +1987,8 @@
     return Excel.run(function (ctx) {
       var r = ctx.workbook.worksheets.getItem(ref.sheet).getRange(ref.address);
       r.formulasLocal = [[local]];
-      r.load("text");
-      return ctx.sync().then(function () { return r.text[0][0]; });
+      r.load("text,formulasLocal");
+      return ctx.sync().then(function () { S.lastWritten = r.formulasLocal[0][0]; return r.text[0][0]; });
     });
   }
   function applyEdit() {
@@ -1960,7 +2002,7 @@
     var before = { formula: info.formulaLocal, text: info.text };
     busy(true);
     writeFormula(ref, next).then(function (newText) {
-      S.undo.push({ ref: ref, formula: before.formula });
+      S.undo.push({ ref: ref, formula: before.formula, after: S.lastWritten });
       S.lastUndoKey = key(ref);
       $("btnUndo").classList.remove("hidden");
       $("btnUndo").title = "Voltar " + fullLabel(ref) + " para " + before.formula;
@@ -1972,15 +2014,31 @@
     }).then(function () { busy(false); });
   }
   function undoEdit() {
-    var last = S.undo.pop();
+    var last = S.undo[S.undo.length - 1];
     if (!last) return;
     busy(true);
-    writeFormula(last.ref, last.formula).then(function () {
+    // If the cell changed after our edit (typed in Excel), ask for a second click before overwriting it
+    readFormulaLocal(last.ref).then(function (now) {
+      if (!last.force && last.after != null && now !== last.after) {
+        last.force = true;
+        showMsg("A célula " + fullLabel(last.ref) + " mudou depois da alteração feita aqui (agora: " + now + "). Clique em \"Desfazer alteração\" de novo para voltar mesmo assim para " + last.formula + ".", true);
+        return null;
+      }
+      S.undo.pop();
+      return writeFormula(last.ref, last.formula).then(function () {
       S.lastEditMsg = "Alteração desfeita: " + fullLabel(last.ref) + " voltou para " + last.formula + ".";
       if (!S.undo.length) { $("btnUndo").classList.add("hidden"); S.lastUndoKey = null; }
       else S.lastUndoKey = key(S.undo[S.undo.length - 1].ref);
       loadLevel();
+      });
     }).catch(function (e) { showMsg(friendlyError(e), true); }).then(function () { busy(false); });
+  }
+  function readFormulaLocal(ref) {
+    return Excel.run(function (ctx) {
+      var r = ctx.workbook.worksheets.getItem(ref.sheet).getRange(ref.address);
+      r.load("formulasLocal");
+      return ctx.sync().then(function () { return r.formulasLocal[0][0]; });
+    });
   }
 
   // ---------- cell card ----------

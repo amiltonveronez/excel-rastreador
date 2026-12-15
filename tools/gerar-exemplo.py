@@ -30,6 +30,7 @@ lines = [
  ("3. Vá em DRE!C8: a fórmula tem um número fixo (1.05) e o painel sinaliza isso.", BLACK),
  ("4. Vá em 'Fluxo de Caixa'!B12: usa INDIRECT, e o painel avisa que o rastreamento pode ficar incompleto.", BLACK),
  ("5. Marque 'Seguir seleção' e clique em células diferentes: o painel acompanha.", BLACK),
+ ("6. A aba Testes tem uma célula para cada item do roteiro de teste da versão atual (veja o CHANGELOG).", BLACK),
  ("", BLACK),
  ("Cores: azul = valor digitado (input); preto = fórmula; verde = fórmula que puxa de outra aba.", BLACK),
 ]
@@ -99,6 +100,41 @@ ws["A11"] = "Fluxo médio com ajuste de margem"; ws["A11"].font = BLACK
 ws["B11"] = "=IF(B10>0,ROUND(AVERAGE(B8:D8)*(1+DRE!D12-DRE!B12),1),0)"; ws["B11"].number_format = '#,##0.0'; ws["B11"].font = GREEN
 ws["A12"] = "Exemplo com INDIRECT (lucro líquido 2027)"; ws["A12"].font = BLACK
 ws["B12"] = '=INDIRECT("DRE!B"&Premissas!B12)'; ws["B12"].number_format = NUM; ws["B12"].font = GREEN
+
+# Tabela: lookup data (400 rows) used by the lookup tests
+ws = wb.create_sheet("Tabela"); head(ws, "Tabela de preços (exemplo)")
+ws["A4"] = "Código"; ws["B4"] = "Preço"; ws["A4"].font = BOLD; ws["B4"].font = BOLD
+for i in range(400):
+    r = 5 + i
+    ws[f"A{r}"] = f"P{i + 1:03d}"; ws[f"A{r}"].font = BLUE
+    ws[f"B{r}"] = 10 + i; ws[f"B{r}"].font = BLUE; ws[f"B{r}"].number_format = NUM
+
+# Acumulado: a running total over 3,000 rows (each row sums from the top), for "Até o fim"
+ws = wb.create_sheet("Acumulado"); head(ws, "Acumulado (soma corrida)")
+ws["A4"] = "Valor"; ws["B4"] = "Acumulado"; ws["A4"].font = BOLD; ws["B4"].font = BOLD
+for i in range(3000):
+    r = 5 + i
+    ws[f"A{r}"] = (i % 7) + 1; ws[f"A{r}"].font = BLUE
+    ws[f"B{r}"] = f"=SUM($A$5:A{r})"; ws[f"B{r}"].font = BLACK; ws[f"B{r}"].number_format = NUM
+
+# Oculta: a hidden sheet, to test going to a cell there
+ws = wb.create_sheet("Oculta"); head(ws, "Aba oculta")
+ws["A5"] = "Fator"; ws["B5"] = 2; ws["B5"].font = BLUE
+ws.sheet_state = "hidden"
+
+# Testes: one cell per test of the checklist (CHANGELOG, "Roteiro de teste")
+ws = wb.create_sheet("Testes"); head(ws, "Células para o roteiro de teste")
+ws.column_dimensions["A"].width = 60; ws.column_dimensions["B"].width = 14
+tests = [
+ (5, "INDEX com MATCH em outra aba (célula retornada: Tabela!B254)", '=INDEX(Tabela!$B$5:$B$404,MATCH("P250",Tabela!$A$5:$A$404,0))'),
+ (6, "INDEX com número fixo (célula retornada: Tabela!B254)", "=INDEX(Tabela!$B$5:$B$404,250)"),
+ (7, "VLOOKUP com o 4º argumento vazio = exato (célula retornada: Tabela!B124)", '=VLOOKUP("P120",Tabela!$A$5:$B$404,2,)'),
+ (8, "Usa uma célula de aba oculta (Oculta!B5)", "=Oculta!B5*10"),
+ (9, "Total do acumulado (Até o fim: 3.000 inputs)", "=Acumulado!B3004"),
+]
+for r, lbl, f in tests:
+    ws[f"A{r}"] = lbl; ws[f"A{r}"].font = BLACK
+    ws[f"B{r}"] = f; ws[f"B{r}"].font = GREEN; ws[f"B{r}"].number_format = NUM
 
 for s in wb.worksheets:
     s.sheet_view.showGridLines = False

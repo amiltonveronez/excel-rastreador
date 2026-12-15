@@ -85,6 +85,14 @@
     function tryRefAfterSheet(start, sheetText, afterBang) {
       var rest = s.slice(afterBang);
       var m = REF_BODY.exec(rest);
+      if (sheetText.indexOf("[") >= 0) {
+        // 'C:\path\[Book.xlsx]Sheet'!A1: a link to another file, not a sheet of this one
+        var len = m ? m[0].length : ((WORD.exec(rest) || [""])[0].length);
+        var endX = afterBang + len;
+        if (s[endX] === "#") endX++;
+        push({ type: "external", text: s.slice(start, endX), start: start, end: endX });
+        return endX;
+      }
       if (m) {
         var end = afterBang + m[0].length;
         if (s[end] === "#") end++; // spill reference A1#
@@ -345,7 +353,12 @@
    */
   function layout(formula, width) {
     width = width || 40;
-    var tokens = tokenize(formula).filter(function (t) { return t.type !== "space"; });
+    var all = tokenize(formula), tokens = all.filter(function (t, i) {
+      if (t.type !== "space") return true;
+      // a space between two references is Excel's intersection operator: keep it
+      var a = all[i - 1], b = all[i + 1];
+      return !!(a && b && /^(ref|name|close)$/.test(a.type) && /^(ref|name)$/.test(b.type));
+    });
     // matching parenthesis and length of each call
     var stack = [], match = {};
     tokens.forEach(function (t, i) {

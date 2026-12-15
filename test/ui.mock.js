@@ -85,7 +85,7 @@ const ctx = {
   workbook: {
     getActiveCell() { return { load() {}, address: global.active }; },
     onSelectionChanged: { add() {} },
-    worksheets: { onChanged: { add(f) { global.onChanged = f; } }, load() {}, get items() { return Object.keys(book).map(n => ({ name: n, shapes: { load() {}, items: [] }, getRange: a => makeRange(n, a) })); }, getItem(n) { if (!book[n]) throw new Error("no sheet " + n); return { getRange: a => makeRange(n, a), getRanges: a => ({ select() { global.selected = n + "!" + a; } }), activate() {}, names: { getItemOrNullObject: () => nul } }; } },
+    worksheets: { onChanged: { add(f) { global.onChanged = f; } }, load() {}, get items() { return Object.keys(book).map(n => ({ name: n, shapes: { load() {}, items: [] }, getRange: a => makeRange(n, a) })); }, getItem(n) { if (!book[n]) throw new Error("no sheet " + n); return { load() {}, get visibility() { return (global.hiddenSheets || {})[n] || "Visible"; }, getRange: a => makeRange(n, a), getRanges: a => ({ select() { global.selected = n + "!" + a; } }), activate() {}, names: { getItemOrNullObject: () => nul } }; } },
     names: { load() {}, items: [{ name: "TaxRate", type: "Range", getRangeOrNullObject() { return { load() {}, isNullObject: false, address: "Premissas!$B$4" }; } }], getItemOrNullObject: () => nul },
     functions: new Functions()
   }
@@ -116,7 +116,7 @@ const assert = require("assert");
   assert.deepStrictEqual([...d.querySelectorAll("#list b.hit")].map(b => b.textContent), ["Premissas!$B$4"]);
   key("ArrowDown"); key("ArrowRight"); await wait();
   console.log("2 expanded:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.1"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.2"', 'href="' + site + 'taskpane.css"'));
   // E12 is in hidden column E: tagged before reaching it, shown automatically, hidden again on demand
   console.log("3 tag before reaching:", rows().filter(r => r.includes("E12")));
   assert.ok(rows().some(r => r.includes("E12") && r.includes("oculta")));
@@ -160,7 +160,7 @@ const assert = require("assert");
   console.log("5 card:", T("formulaBox"), "| hint:", T("hints"));
   assert.strictEqual(T("formulaBox"), "=B8*1,05");
   console.log("  tree:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.1"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.2"', 'href="' + site + 'taskpane.css"'));
   const num = [...d.querySelectorAll("#formulaBox span")].find(x => x.textContent === "1,05");
   num.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true })); await wait();
   const box = d.getElementById("editBox");
@@ -212,6 +212,12 @@ const assert = require("assert");
   await p3; await p4; await wait();
   console.log("10 double calls: open then hide once -> hidden:", global.hidden);
   assert.strictEqual(global.hidden, 1);
+  // "Até o fim" in "Para onde vai", step by step
+  global.active = "Premissas!B4"; d.getElementById("btnUse").click(); await wait(); await wait();
+  key("f"); for (let i = 0; i < 12; i++) await wait();
+  console.log("14 final dep B4:", rows().slice(0, 4), T("cntDep"));
+  assert.ok(rows()[1].includes("destino final"));
+  key("f"); await wait();
   // "mesma lógica" group
   global.active = "Premissas!B6"; d.getElementById("btnUse").click(); await wait(); await wait();
   console.log("11 similar group:", rows());
@@ -229,5 +235,14 @@ const assert = require("assert");
   if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/long.html", d.documentElement.outerHTML.replace(/href="taskpane.css[^"]*"/, 'href="' + site + 'taskpane.css"'));
   d.getElementById("btnFmt").click(); await wait();
   assert.strictEqual(d.querySelectorAll("#formulaBox .fline").length, 0);
+  // going to a cell, and the message for a hidden sheet
+  global.selected = null; d.getElementById("cellAddr").click(); await wait(); await wait();
+  assert.strictEqual(global.selected, "Lista!D3");
+  global.hiddenSheets = { Lista: "Hidden" }; global.selected = null;
+  d.getElementById("cellAddr").click(); await wait(); await wait();
+  console.log("15 hidden sheet:", T("msg"));
+  assert.strictEqual(global.selected, null);
+  assert.ok(/oculta/.test(T("msg")));
+  global.hiddenSheets = {};
   console.log("UI mock tests passed.");
 })().catch(e => { console.error("FAILED", e); process.exit(1); });
