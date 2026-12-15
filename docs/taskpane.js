@@ -14,11 +14,12 @@
 (function () {
   "use strict";
   var F = window.FormulaParser, E = window.FormulaEvaluator;
+  var BLOCK_MIN = 5;   // inputs side by side from this many cells on become one block
   var LONG_FORMULA = 90;     // characters: longer formulas are shown one argument per line
   var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
   var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
   var MAX_INDENT = 7;
-  var VERSION = "5.2";
+  var VERSION = "5.3";
   var MANIFEST_LATEST = 4;   // must match "?mv=" in the manifest's taskpane URL
   var MAX_DEP = 10000;       // dependents read (in blocks) per level
 
@@ -121,7 +122,7 @@
   function askRehide() {
     S.askRehide = true;
     var n = S.unhidden.length;
-    showMsg("O Rastreador mostrou " + n + (n === 1 ? " linha/coluna que estava oculta" : " linhas/colunas que estavam ocultas") + ". Enter: ocultar de novo e fechar. Esc: manter visíveis e fechar.", false);
+    showMsg("O Rastreador mostrou " + n + (n === 1 ? " linha, coluna ou aba que estava oculta" : " linhas, colunas ou abas que estavam ocultas") + ". Enter: ocultar de novo e fechar. Esc: manter visíveis e fechar.", false);
     $("msg").classList.add("ask");
   }
   function endAsk() { S.askRehide = false; $("msg").classList.remove("ask"); hideMsg(); }
@@ -411,19 +412,26 @@
       ws.load("visibility");
       return ctx.sync().then(function () {
         if (ws.visibility !== "Visible") {
-          var err = new Error("hidden"); err.hiddenSheet = ws.visibility; throw err;
+          // Same rule as hidden rows and columns: show it while tracing, hide it again later
+          var was = ws.visibility;
+          ws.visibility = "Visible";
+          return ctx.sync().then(function () {
+            S.unhidden = S.unhidden.concat([{ sheet: sheet, kind: "sheet", id: was }]);
+            saveUnhidden(); refreshHiddenUi();
+          }, function (e) { var err = new Error("hidden"); err.hiddenSheet = was; err.cause = e; throw err; });
         }
+      }).then(function () {
         ws.activate();
-      if (addrs.length === 1) ws.getRange(addrs[0]).select();
-      else ws.getRanges(addrs.join(",")).select();
-      return ctx.sync();
+        if (addrs.length === 1) ws.getRange(addrs[0]).select();
+        else ws.getRanges(addrs.join(",")).select();
+        return ctx.sync();
       });
     }); }).then(function () {
       S.excelSheet = sheet;
       // Changing the sheet can pull the keyboard to the grid: try to bring it back to the panel
       if (changedSheet) refocus();
     }).catch(function (e) {
-      if (e && e.hiddenSheet) showMsg("A aba " + sheet + " está " + (e.hiddenSheet === "VeryHidden" ? "muito oculta (só aparece pelo editor de macros)" : "oculta (botão direito numa aba > Reexibir)") + ", então o Excel não pode ir até ela. O painel continua mostrando os dados.", true);
+      if (e && e.hiddenSheet) showMsg("A aba " + sheet + " está oculta e o Excel não deixou mostrá-la (a estrutura da pasta de trabalho pode estar protegida). O painel continua mostrando os dados.", true);
       else showMsg(friendlyError(e), true);
     });
   }
@@ -592,18 +600,17 @@
           };
           return childrenOf(root).then(function () {
             // Cells Excel reports as precedents but that are not written in the formula
-            var covered = {};
-            refList.forEach(function (r) {
-              var ex = F.expandRange(r.address, MAX_EXPAND);
-              if (ex) ex.cells.forEach(function (c) { covered[r.sheet + "!" + c] = 1; });
-              else covered[key(r)] = 1;
-            });
+            // Compared as rectangles, so Excel's A:B counts as covered by A:A and B:B in the formula
+            var rects = [];
+            refList.forEach(function (r) { var q = rectOf(r.address); if (q) { q.sheet = r.sheet; rects.push(q); } });
             var extra = [], precCount = 0;
             precAreas.forEach(function (a) {
               var ex = F.expandRange(a.address, MAX_EXPAND);
               precCount += ex ? ex.total : 1;
-              (ex ? ex.cells : [a.address]).forEach(function (c) {
-                if (!covered[a.sheet + "!" + c] && !covered[key(a)]) extra.push({ sheet: a.sheet, address: c });
+              if (!ex) { if (!areaCovered(a.sheet, rectOf(a.address), rects)) extra.push({ sheet: a.sheet, address: a.address }); return; }
+              ex.cells.forEach(function (c) {
+                var q = rectOf(c);
+                if (!areaCovered(a.sheet, q, rects)) extra.push({ sheet: a.sheet, address: c });
               });
             });
             return { root: root, precCount: precCount, extra: extra };
@@ -734,6 +741,25 @@
     if (a.t !== b.t) return false;
     if (a.t === "num") return Math.abs(a.v - b.v) <= 1e-9 * Math.max(1, Math.abs(a.v));
     return a.v === b.v;
+  }
+  /** Rectangle of any address, including whole columns (A:B) and whole rows (3:5). */
+  function rectOf(address) {
+    var s = String(address).replace(/\$/g, ""), m;
+    if ((m = /^([A-Z]+):([A-Z]+)$/.exec(s))) return { r1: 1, r2: 1048576, c1: Math.min(colNum(m[1]), colNum(m[2])), c2: Math.max(colNum(m[1]), colNum(m[2])) };
+    if ((m = /^(\d+):(\d+)$/.exec(s))) return { r1: Math.min(+m[1], +m[2]), r2: Math.max(+m[1], +m[2]), c1: 1, c2: 16384 };
+    return bounds(s);
+  }
+  /** True when the rectangle is inside the union of the formula's rectangles on that sheet
+   *  (checked column by column, which is enough for ranges written side by side). */
+  function areaCovered(sheet, q, rects) {
+    if (!q) return true;
+    var mine = rects.filter(function (r) { return r.sheet === sheet; });
+    for (var c = q.c1; c <= q.c2; c++) {
+      var ok = mine.some(function (r) { return r.c1 <= c && c <= r.c2 && r.r1 <= q.r1 && q.r2 <= r.r2; });
+      if (!ok) return false;
+      if (c - q.c1 > 300) break;   // very wide areas: the first columns decide
+    }
+    return true;
   }
   /** Bounds of a rectangular address: first/last row and column numbers. */
   function bounds(address) {
@@ -875,7 +901,24 @@
         var a = /^([A-Z]+)(\d+)$/.exec(x.address), b = /^([A-Z]+)(\d+)$/.exec(y.address);
         return a && b ? (+a[2] - +b[2]) || (colNum(a[1]) - colNum(b[1])) : 0;
       });
+      // Typed values (inputs) side by side, as A5:A3004, become one block that opens on request
+      var blockOf = {}, inputs = g.cells.filter(function (c) { var inf = infoMap[key(c)]; return inf && !inf.isFormula && inf.valueType !== "Empty"; });
+      if (inputs.length >= BLOCK_MIN) {
+        var byAddr = {};
+        inputs.forEach(function (c) { byAddr[c.address] = c; });
+        compressAddrs(inputs.map(function (c) { return c.address; })).list.forEach(function (rg) {
+          var b = bounds(rg);
+          if (!b || (b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1) < BLOCK_MIN) return;
+          var blk = { kind: "cluster", block: true, sheet: sheet, cells: [], id: sheet + "\u0003" + rg, label: rg, addrs: [rg] };
+          for (var r = b.r1; r <= b.r2; r++) for (var cc = b.c1; cc <= b.c2; cc++) {
+            var cell = byAddr[F.numToCol(cc) + r];
+            if (cell) { blk.cells.push(cell); blockOf[key(cell)] = blk; }
+          }
+        });
+      }
       g.cells.forEach(function (c) {
+        var blk = blockOf[key(c)];
+        if (blk) { if (blk.cells[0] === c) items.push(blk); return; }
         var inf = infoMap[key(c)];
         var k = inf && inf.isFormula && inf.r1c1 ? inf.r1c1 : null;
         if (k && clusters[k]) { clusters[k].cells.push(c); return; }
@@ -886,6 +929,7 @@
       items = groupSimilar(items, infoMap, sheet);
       items = items.map(function (it) {
         if (it.kind === "cluster" && it.cells.length === 1) return { kind: "cell", ref: it.cells[0] };
+        if (it.block) return it;
         if (it.kind === "cluster") {
           var cmp = compressAddrs(it.cells.map(function (c) { return c.address; }));
           it.label = cmp.text; it.addrs = cmp.list;
@@ -1307,7 +1351,7 @@
     walk(L.tree.root);
     if (L.tree.extra.length) {
       if (!L.tree.extraNode) {
-        L.tree.extraNode = { depth: 0, text: "Outras células usadas (detectadas pelo Excel)", resText: fmtNum(L.tree.extra.length) + " células", refs: L.tree.extra, expandable: true, childAsts: [], kind: "extra" };
+        L.tree.extraNode = { depth: 0, text: "Outras células usadas (detectadas pelo Excel)", resText: fmtNum(L.tree.extra.length) + (L.tree.extra.length === 1 ? " célula" : " células"), refs: L.tree.extra, expandable: true, childAsts: [], kind: "extra" };
       }
       walk(L.tree.extraNode);
     }
@@ -1520,10 +1564,10 @@
       row.appendChild(tg);
       row.appendChild(el("span", "x", (c.sheet === curSheet ? "" : F.quoteSheet(c.sheet) + "!") + c.label));
       row.appendChild(formulaEl(first, c.sheet));
-      row.appendChild(el("span", "tag same" + (c.similar ? " similar" : ""), fmtNum(c.cells.length) + " células · " + (c.similar ? "mesma lógica" : "mesma fórmula")));
+      row.appendChild(el("span", "tag same" + (c.similar ? " similar" : "") + (c.block ? " block" : ""), fmtNum(c.cells.length) + (c.block ? " inputs · bloco" : " células · " + (c.similar ? "mesma lógica" : "mesma fórmula"))));
       row.appendChild(el("span", "v", ""));
       row.appendChild(el("button", "go off", "›"));
-      row.title = (c.similar
+      row.title = c.block ? "Bloco de valores digitados (inputs) em " + c.label + ". ▸ ou → abre a lista." : (c.similar
         ? "Mesma lógica em " + c.addrs.join(", ") + ", mas com referências fixas ($) que mudam de uma célula para outra, como se fossem relativas. Costuma ser fórmula ajustada à mão: vale conferir."
         : "Fórmula copiada em " + c.addrs.join(", ") + ".") + " Ao lado, a fórmula da primeira célula (" + c.cells[0].address + "). ▸ ou → abre a lista.";
       row.ondblclick = function () { toggleCluster(c); };
@@ -1630,8 +1674,10 @@
       list.forEach(function (u) {
         var ws = ctx.workbook.worksheets.getItem(u.sheet);
         if (u.kind === "row") ws.getRange(u.id + ":" + u.id).rowHidden = true;
-        else ws.getRange(u.id + ":" + u.id).columnHidden = true;
+        else if (u.kind === "col") ws.getRange(u.id + ":" + u.id).columnHidden = true;
       });
+      // Sheets last, after their rows and columns; Excel moves to another sheet if needed
+      list.forEach(function (u) { if (u.kind === "sheet") ctx.workbook.worksheets.getItem(u.sheet).visibility = u.id === "VeryHidden" ? "VeryHidden" : "Hidden"; });
       return ctx.sync();
     }).catch(function () { /* best effort */ }).then(function () { saveUnhidden(); refreshHiddenUi(); });
   }
@@ -1657,7 +1703,7 @@
     if (b) {
       b.classList.toggle("hidden", !S.unhidden.length);
       b.textContent = "ocultar de novo (" + S.unhidden.length + ")";
-      b.title = "O Rastreador mostrou " + S.unhidden.length + " linha(s)/coluna(s) que estavam ocultas. Clique para ocultar de novo agora.";
+      b.title = "O Rastreador mostrou " + S.unhidden.length + " linha(s), coluna(s) ou aba(s) que estavam ocultas. Clique para ocultar de novo agora.";
     }
     if (S.level) { var at = S.sel; renderList(); if (S.rows.length) select(Math.max(0, Math.min(at, S.rows.length - 1)), false); }
   }

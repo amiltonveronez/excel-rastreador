@@ -17,6 +17,10 @@ book.DRE.G12 = C("=SUM(C12:F12)", 500);
 // same logic with a fixed reference adjusted by hand on each row ($Z$8, $Z$9...)
 book.Premissas.B6 = C(85, 85, "85");
 book.Lista = { A1: C("a", "a"), A2: C("b", "b"), A3: C("c", "c"), B1: C(10, 10), B2: C(20, 20), B3: C(30, 30), D1: C('=INDEX(B1:B3,MATCH("c",A1:A3,0))', 30, "30"), D2: C('=VLOOKUP("b",A1:B3,2,FALSE)', 20, "20"), D3: C('=ROUND(IF(B1>INT(B2),0,SUMIFS(B1:B3,A1:A3,"Tipo A",B1:B3,">="&B1,B1:B3,"<"&(MIN(B2,INT(B3))+1)))+SUMIFS(B1:B3,A1:A3,"Tipo B",A1:A3,"Grupo"),2)', 0, "0") };
+// Excel reports SUMIFS(B:B;A:A;...) as one area A:B: it must not show up as "other cells"
+book.Lista.D4 = C("=SUMIFS(B:B,A:A,A1)", 10, "10"); book.Lista.D4.p = ["Lista!A:B", "Lista!A1"];
+book.Acum = { B1: C("=SUM(A1:A8)+C1", 36, "36"), C1: C(0, 0, "0") };
+for (let r = 1; r <= 8; r++) book.Acum["A" + r] = C(r, r, String(r));
 book.Eventos = {};
 [8, 9, 10, 11].forEach(r => { book.Eventos["M" + r] = C("=IF(C" + r + ",Tab!$Z$" + r + "-Premissas!$C$19+Premissas!$B$6,0)", 0, "0"); });
 const colN = l => [...l].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
@@ -24,13 +28,14 @@ function r1c1(f, addr) {
   if (typeof f !== "string") return f;
   const m = /^([A-Z]+)(\d+)$/.exec(addr), c0 = colN(m[1]), r0 = +m[2];
   return F.tokenize(f).map(t => t.type !== "ref" ? t.text : (t.sheet ? t.text.slice(0, t.text.lastIndexOf("!") + 1) : "") + t.address.split(":").map(a => {
-    const x = /^(\$?)([A-Z]+)(\$?)(\d+)$/.exec(a); return (x[3] ? "R" + x[4] : "R[" + (x[4] - r0) + "]") + (x[1] ? "C" + colN(x[2]) : "C[" + (colN(x[2]) - c0) + "]"); }).join(":")).join("");
+    const x = /^(\$?)([A-Z]+)(\$?)(\d+)$/.exec(a); if (!x) return a; return (x[3] ? "R" + x[4] : "R[" + (x[4] - r0) + "]") + (x[1] ? "C" + colN(x[2]) : "C[" + (colN(x[2]) - c0) + "]"); }).join(":")).join("");
 }
 const cellsOf = (a) => { const ex = F.expandRange(a, 100000); return ex ? ex.cells : []; };
 const get = (s, c) => (book[s] || {})[c];
 function precs(sheet, addr) {
   const out = new Set();
   cellsOf(addr).forEach(c => { const x = get(sheet, c); if (!x || typeof x.f !== "string") return;
+    if (x.p) { x.p.forEach(p => out.add(p)); return; }   // what Excel reports, when it differs from the text
     F.analyze(x.f).refs.forEach(r => out.add(F.quoteSheet(r.sheet || sheet) + "!" + r.address.replace(/\$/g, ""))); });
   return [...out];
 }
@@ -52,7 +57,7 @@ function cfColl() { return { load() {}, items: [] }; }
 function makeRange(sheet, addr) {
   if (addr === undefined) return { conditionalFormats: cfColl() };
   addr = addr.replace(/\$/g, "");
-  if (/^([A-Z]+:[A-Z]+|\d+:\d+)$/.test(addr)) return { set rowHidden(v) { global.log.push("rowHidden=" + v + " " + sheet + "!" + addr); }, set columnHidden(v) { global.log.push("colHidden=" + v + " " + sheet + "!" + addr); } };
+  if (/^([A-Z]+:[A-Z]+|\d+:\d+)$/.test(addr)) return { load() {}, cellCount: 1048576, _s: sheet, _a: addr, set rowHidden(v) { global.log.push("rowHidden=" + v + " " + sheet + "!" + addr); }, set columnHidden(v) { global.log.push("colHidden=" + v + " " + sheet + "!" + addr); } };
   const cells = cellsOf(addr);
   const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(addr); const c1 = colN(m[1]), r1 = +m[2], c2 = m[3] ? colN(m[3]) : c1, r2 = m[4] ? +m[4] : r1;
   const grid = fn => { const out = []; for (let r = r1; r <= r2; r++) { const row = []; for (let c = c1; c <= c2; c++) { const a = F.numToCol(c) + r; row.push(fn(get(sheet, a) || C("", "", ""), a)); } out.push(row); } return out; };
@@ -85,7 +90,8 @@ const ctx = {
   workbook: {
     getActiveCell() { return { load() {}, address: global.active }; },
     onSelectionChanged: { add() {} },
-    worksheets: { onChanged: { add(f) { global.onChanged = f; } }, load() {}, get items() { return Object.keys(book).map(n => ({ name: n, shapes: { load() {}, items: [] }, getRange: a => makeRange(n, a) })); }, getItem(n) { if (!book[n]) throw new Error("no sheet " + n); return { load() {}, get visibility() { return (global.hiddenSheets || {})[n] || "Visible"; }, getRange: a => makeRange(n, a), getRanges: a => ({ select() { global.selected = n + "!" + a; } }), activate() {}, names: { getItemOrNullObject: () => nul } }; } },
+    worksheets: { onChanged: { add(f) { global.onChanged = f; } }, load() {}, get items() { return Object.keys(book).map(n => ({ name: n, shapes: { load() {}, items: [] }, getRange: a => makeRange(n, a) })); }, getItem(n) { if (!book[n]) throw new Error("no sheet " + n); return { load() {}, get visibility() { return (global.hiddenSheets || {})[n] || "Visible"; },
+      set visibility(v) { if (global.lockStructure) { fail = { code: "AccessDenied" }; return; } global.log.push("sheet " + n + "=" + v); global.hiddenSheets = global.hiddenSheets || {}; if (v === "Visible") delete global.hiddenSheets[n]; else global.hiddenSheets[n] = v; }, getRange: a => makeRange(n, a), getRanges: a => ({ select() { global.selected = n + "!" + a; } }), activate() {}, names: { getItemOrNullObject: () => nul } }; } },
     names: { load() {}, items: [{ name: "TaxRate", type: "Range", getRangeOrNullObject() { return { load() {}, isNullObject: false, address: "Premissas!$B$4" }; } }], getItemOrNullObject: () => nul },
     functions: new Functions()
   }
@@ -116,7 +122,7 @@ const assert = require("assert");
   assert.deepStrictEqual([...d.querySelectorAll("#list b.hit")].map(b => b.textContent), ["Premissas!$B$4"]);
   key("ArrowDown"); key("ArrowRight"); await wait();
   console.log("2 expanded:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.2"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.3"', 'href="' + site + 'taskpane.css"'));
   // E12 is in hidden column E: tagged before reaching it, shown automatically, hidden again on demand
   console.log("3 tag before reaching:", rows().filter(r => r.includes("E12")));
   assert.ok(rows().some(r => r.includes("E12") && r.includes("oculta")));
@@ -160,7 +166,7 @@ const assert = require("assert");
   console.log("5 card:", T("formulaBox"), "| hint:", T("hints"));
   assert.strictEqual(T("formulaBox"), "=B8*1,05");
   console.log("  tree:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.2"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.3"', 'href="' + site + 'taskpane.css"'));
   const num = [...d.querySelectorAll("#formulaBox span")].find(x => x.textContent === "1,05");
   num.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true })); await wait();
   const box = d.getElementById("editBox");
@@ -235,14 +241,37 @@ const assert = require("assert");
   if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/long.html", d.documentElement.outerHTML.replace(/href="taskpane.css[^"]*"/, 'href="' + site + 'taskpane.css"'));
   d.getElementById("btnFmt").click(); await wait();
   assert.strictEqual(d.querySelectorAll("#formulaBox .fline").length, 0);
+  global.active = "Lista!D4"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
+  console.log("16 SUMIFS whole columns:", rows(), T("msg"), T("cellAddr"));
+  assert.ok(!rows().some(r => r.includes("Outras células")));
+  global.active = "Lista!D3"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
+  // "Até o fim": inputs side by side become one block
+  global.active = "Acum!B1"; d.getElementById("btnUse").click(); await wait(); await wait();
+  d.getElementById("tabPrec").click(); await wait();
+  if (!d.getElementById("btnFinal").classList.contains("on")) d.getElementById("btnFinal").click();
+  for (let i = 0; i < 20; i++) await wait();
+  console.log("17 input block:", rows(), T("tabPrec"));
+  assert.ok(rows().some(r => r.includes("A1:A8") && r.includes("8 inputs · bloco")));
+  assert.ok(rows().some(r => r.startsWith("C1")));
+  d.getElementById("btnFinal").click(); await wait();
+  global.active = "Lista!D3"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
   // going to a cell, and the message for a hidden sheet
   global.selected = null; d.getElementById("cellAddr").click(); await wait(); await wait();
   assert.strictEqual(global.selected, "Lista!D3");
+  // hidden sheet: shown while tracing, hidden again with "ocultar de novo"
   global.hiddenSheets = { Lista: "Hidden" }; global.selected = null;
-  d.getElementById("cellAddr").click(); await wait(); await wait();
-  console.log("15 hidden sheet:", T("msg"));
+  d.getElementById("cellAddr").click(); await wait(); await wait(); await wait();
+  console.log("15 hidden sheet:", global.selected, T("btnRehide"));
+  assert.strictEqual(global.selected, "Lista!D3");
+  assert.ok(!global.hiddenSheets.Lista);
+  d.getElementById("btnRehide").click(); await wait(); await wait();
+  assert.strictEqual(global.hiddenSheets.Lista, "Hidden");
+  // workbook structure protected: clear message, nothing selected
+  global.lockStructure = true; global.selected = null;
+  d.getElementById("cellAddr").click(); await wait(); await wait(); await wait();
+  console.log("   protected:", T("msg"));
   assert.strictEqual(global.selected, null);
-  assert.ok(/oculta/.test(T("msg")));
-  global.hiddenSheets = {};
+  assert.ok(/protegida/.test(T("msg")));
+  global.lockStructure = false; global.hiddenSheets = {};
   console.log("UI mock tests passed.");
 })().catch(e => { console.error("FAILED", e); process.exit(1); });

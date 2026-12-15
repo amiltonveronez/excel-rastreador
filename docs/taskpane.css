@@ -138,3 +138,4 @@ button.chip:hover { background: #f1e6c8; }
 .msg.ask { background: #fbf3dc; border-color: #d8c48a; color: #4d3800; font-weight: 600; }
 .row .tag.same.similar { background: #fff1d1; color: #7a5200; }
 .formula-box.lines .fline { white-space: pre-wrap; word-break: break-word; }
+.row .tag.same.block { background: #e6effa; color: #1f4e8c; }

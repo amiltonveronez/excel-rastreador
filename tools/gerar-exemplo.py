@@ -131,6 +131,7 @@ tests = [
  (7, "VLOOKUP com o 4º argumento vazio = exato (célula retornada: Tabela!B124)", '=VLOOKUP("P120",Tabela!$A$5:$B$404,2,)'),
  (8, "Usa uma célula de aba oculta (Oculta!B5)", "=Oculta!B5*10"),
  (9, "Total do acumulado (Até o fim: 3.000 inputs)", "=Acumulado!B3004"),
+ (10, "SUMIFS com colunas inteiras (sem \"Outras células usadas\")", '=SUMIFS(Tabela!B:B,Tabela!A:A,"P120")'),
 ]
 for r, lbl, f in tests:
     ws[f"A{r}"] = lbl; ws[f"A{r}"].font = BLACK
