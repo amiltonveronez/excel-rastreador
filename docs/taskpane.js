@@ -19,14 +19,14 @@
   var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
   var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
   var MAX_INDENT = 7;
-  var VERSION = "5.3";
+  var VERSION = "5.4";
   var MANIFEST_LATEST = 4;   // must match "?mv=" in the manifest's taskpane URL
   var MAX_DEP = 10000;       // dependents read (in blocks) per level
 
   var S = {
     path: [], tab: "prec", follow: false, hasDeps: false, suppressUntil: 0, selTimer: null, syncTimer: null,
     busy: 0, level: null, limit: PAGE, sel: -1, filter: "", renderId: 0, rows: [],
-    dec: null, grp: null, fnMap: null, cache: {}, unhidden: [], finalToken: 0, hiddenMap: {}, names: {}
+    dec: null, grp: null, fnMap: null, cache: {}, unhidden: [], finalToken: 0, hiddenMap: {}, names: {}, sheetHidden: {}
   };
 
   // ---------- helpers ----------
@@ -407,7 +407,7 @@
     refs.forEach(function (r) { if (r.sheet === sheet && !seen[r.address]) { seen[r.address] = 1; addrs.push(r.address); } });
     S.suppressUntil = Date.now() + 1200;
     var changedSheet = S.excelSheet && S.excelSheet !== sheet;
-    return autoUnhide(sheet, addrs).then(function () { return Excel.run(function (ctx) {
+    return autoUnhide(sheet, addrs).then(function () { return rangeUnhide(sheet, addrs); }).then(function () { return Excel.run(function (ctx) {
       var ws = ctx.workbook.worksheets.getItem(sheet);
       ws.load("visibility");
       return ctx.sync().then(function () {
@@ -418,6 +418,7 @@
           return ctx.sync().then(function () {
             S.unhidden = S.unhidden.concat([{ sheet: sheet, kind: "sheet", id: was }]);
             saveUnhidden(); refreshHiddenUi();
+            showMsg("A aba " + sheet + " estava oculta. O Rastreador mostrou a aba para você ver; ela volta a ficar oculta ao fechar o painel, numa nova análise ou no botão \"ocultar de novo\" (no topo).", false);
           }, function (e) { var err = new Error("hidden"); err.hiddenSheet = was; err.cause = e; throw err; });
         }
       }).then(function () {
@@ -718,10 +719,8 @@
           if (!usable(res) && node.isRoot) res = cellRes(node.info);
           if (!inf) return;
           if (usable(res) && !sameValue(cellRes(inf), res)) return;
-          var n = cellNode(inf, node);
-          n.text = (usable(res) ? "célula retornada: " : "célula indicada (não conferida): ") + n.text;
-          n.returned = true;
-          node.children.unshift(n);
+          // Shown on the lookup's own row as "↳ B254", not as a row of its own
+          node.returned = { ref: { sheet: inf.sheet, address: inf.address }, info: inf, checked: usable(res) };
         });
       }).catch(function () { /* optional */ }).then(function () { return node.children; });
     }
@@ -1385,6 +1384,7 @@
     var cyclic = n.cellRef && S.path.some(function (p) { return key(p) === key(n.cellRef); });
     if (cyclic) row.appendChild(el("span", "tag cyc", "já na trilha"));
     if (n.cellRef) hiddenTag(row, n.cellRef, knownHidden(n.cellRef.sheet, n.cellRef.address));
+    if (n.returned) row.appendChild(returnedChip(n.returned));
     row.appendChild(el("span", "v", n.resText));
     var canDrill = !!(n.cellRef && !cyclic && n.info && n.info.cells === 1 && !n.isRoot);
     var go = el("button", "go" + (canDrill ? "" : " off"), "›");
@@ -1394,6 +1394,15 @@
     addRow(row, { kind: "tree", node: n, refs: n.refs, ref: n.cellRef || (n.refs && n.refs[0]), canDrill: canDrill });
     row.ondblclick = function () { if (canDrill) drill(n.cellRef); else toggle(n); };
     return row;
+  }
+
+  /** "↳ Tabela!B254": the cell an INDEX/VLOOKUP/HLOOKUP/XLOOKUP took its value from. */
+  function returnedChip(rt) {
+    var b = el("button", "ret" + (rt.checked ? "" : " unchecked"), "↳ " + label(rt.ref, cur().sheet) + (rt.checked ? "" : " ?"));
+    b.title = (rt.checked ? "Célula retornada: o valor veio de " : "Célula indicada pela busca (o painel não conseguiu conferir o valor): ") + fullLabel(rt.ref) + " = " + rt.info.text + ". Clique (ou tecla R com a linha selecionada) para entrar nela.";
+    b.onclick = function (e) { e.stopPropagation(); drill(rt.ref); };
+    b.ondblclick = function (e) { e.stopPropagation(); };
+    return b;
   }
 
   function toggle(n) {
@@ -1625,7 +1634,17 @@
     var keys = S.unhidden.map(function (u) { return hiddenKey(u.sheet, u.kind, u.id); });
     return (!hidden.row || keys.indexOf(hiddenKey(ref.sheet, "row", p.row)) >= 0) && (!hidden.col || keys.indexOf(hiddenKey(ref.sheet, "col", p.col)) >= 0);
   }
+  function sheetShown(sheet) { return S.unhidden.some(function (u) { return u.kind === "sheet" && u.sheet === sheet; }); }
   function hiddenTag(row, ref, hidden) {
+    var v0 = row.querySelector(".v");
+    if (ref && (S.sheetHidden[ref.sheet] || sheetShown(ref.sheet))) {
+      var on = sheetShown(ref.sheet);
+      var ts = el("span", "tag hid" + (on ? " shown" : ""), on ? "aba reexibida" : "aba oculta");
+      ts.title = on
+        ? "A aba " + ref.sheet + " estava oculta. O Rastreador mostrou para você ver; ela volta a ficar oculta ao fechar o painel, numa nova análise ou em \"ocultar de novo\"."
+        : "A aba " + ref.sheet + " está oculta no Excel. Ao chegar nesta célula, o Rastreador mostra a aba para você ver.";
+      row.insertBefore(ts, v0 || null);
+    }
     if (!hidden || !(hidden.row || hidden.col)) return null;
     var what = hidden.row && hidden.col ? "linha e coluna ocultas" : hidden.row ? "linha oculta" : "coluna oculta";
     var shown = isShown(ref, hidden);
@@ -1667,6 +1686,36 @@
       showMsg("Não foi possível mostrar a linha ou coluna oculta (a planilha pode estar protegida, ou a linha está escondida por um filtro). Detalhe: " + ((e && (e.message || e.code)) || e), true);
     });
   }
+  /** Ranges (A:A, B5:B400, 3:5): shows the hidden columns and rows they cover, like a cell's. */
+  function rangeUnhide(sheet, addrs) {
+    var ranges = addrs.filter(function (a) { return !cellParts(a); }).map(rectOf).filter(Boolean);
+    if (!ranges.length) return Promise.resolve();
+    return Excel.run(function (ctx) {
+      var ws = ctx.workbook.worksheets.getItem(sheet), probes = [], seen = {};
+      function probe(kind, id) {
+        var k = kind + id;
+        if (seen[k] || S.unhidden.some(function (u) { return u.sheet === sheet && u.kind === kind && String(u.id) === String(id); })) return;
+        seen[k] = 1;
+        var r = ws.getRange(id + ":" + id); r.load(kind === "row" ? "rowHidden" : "columnHidden");
+        probes.push({ kind: kind, id: String(id), r: r });
+      }
+      ranges.forEach(function (q) {
+        if (q.c2 - q.c1 < 60) for (var c = q.c1; c <= q.c2; c++) probe("col", F.numToCol(c));
+        if (q.r2 - q.r1 < 500) for (var r = q.r1; r <= q.r2; r++) probe("row", r);
+      });
+      if (!probes.length) return null;
+      return ctx.sync().then(function () {
+        var todo = probes.filter(function (p) { return p.kind === "row" ? p.r.rowHidden === true : p.r.columnHidden === true; });
+        if (!todo.length) return null;
+        todo.forEach(function (p) { if (p.kind === "row") p.r.rowHidden = false; else p.r.columnHidden = false; });
+        return ctx.sync().then(function () {
+          S.unhidden = S.unhidden.concat(todo.map(function (p) { return { sheet: sheet, kind: p.kind, id: p.id }; }));
+          saveUnhidden(); refreshHiddenUi();
+          showMsg("O intervalo tinha " + (todo.length === 1 ? unhiddenLabel({ sheet: sheet, kind: todo[0].kind, id: todo[0].id }) + " oculta" : todo.length + " linhas ou colunas ocultas") + ". O Rastreador mostrou para você ver; volta a ficar oculto ao fechar o painel, numa nova análise ou em \"ocultar de novo\".", false);
+        });
+      });
+    }).catch(function () { /* best effort: the selection still happens */ });
+  }
   function rehide() {
     if (!S.unhidden || !S.unhidden.length) return Promise.resolve();
     var list = S.unhidden; S.unhidden = [];
@@ -1698,12 +1747,17 @@
       if (raw) { S.unhidden = JSON.parse(raw) || []; rehide(); }
     } catch (e) { /* */ }
   }
+  function unhiddenLabel(u) {
+    if (u.kind === "sheet") return "aba " + u.sheet;
+    return (u.kind === "row" ? "linha " : "coluna ") + (u.sheet === (S.level && cur().sheet) ? "" : F.quoteSheet(u.sheet) + "!") + u.id;
+  }
   function refreshHiddenUi() {
     var b = $("btnRehide");
     if (b) {
       b.classList.toggle("hidden", !S.unhidden.length);
-      b.textContent = "ocultar de novo (" + S.unhidden.length + ")";
-      b.title = "O Rastreador mostrou " + S.unhidden.length + " linha(s), coluna(s) ou aba(s) que estavam ocultas. Clique para ocultar de novo agora.";
+      var names = S.unhidden.map(unhiddenLabel);
+      b.textContent = S.unhidden.length === 1 ? "ocultar de novo: " + names[0] : "ocultar de novo (" + S.unhidden.length + ")";
+      b.title = "O Rastreador mostrou o que estava oculto: " + names.slice(0, 12).join("; ") + (names.length > 12 ? "; …" : "") + ". Clique para ocultar de novo agora.";
     }
     if (S.level) { var at = S.sel; renderList(); if (S.rows.length) select(Math.max(0, Math.min(at, S.rows.length - 1)), false); }
   }
@@ -1746,6 +1800,15 @@
           var map = {};
           rs.forEach(function (x) { if (!x.r.isNullObject) { var p = F.parseFullAddress(x.r.address); map[x.name.toUpperCase()] = p; } });
           S.names = map;
+        });
+      }).then(function () {
+        var ws = ctx.workbook.worksheets;
+        ws.load("items/name,items/visibility");
+        return ctx.sync().then(function () {
+          var vis = {};
+          ws.items.forEach(function (w) { if (w.visibility !== "Visible") vis[w.name] = w.visibility; });
+          S.sheetHidden = vis;
+          if (S.level) refreshHiddenUi();
         });
       });
     }).catch(function () { /* optional */ });
@@ -1931,6 +1994,10 @@
     switch (e.key) {
       case "ArrowDown": e.preventDefault(); if (inFilter) $("list").focus(); moveTo(S.sel + 1); break;
       case "ArrowUp": e.preventDefault(); moveTo(S.sel - 1); break;
+      case "r": case "R":
+        if (inFilter || !r || e.ctrlKey || e.altKey || e.metaKey) return;
+        if (r.kind === "tree" && r.node.returned) { e.preventDefault(); drill(r.node.returned.ref); }
+        break;
       case "ArrowRight":
         if (inFilter || !r) return;
         e.preventDefault();

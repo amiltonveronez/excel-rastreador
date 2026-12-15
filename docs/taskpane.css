@@ -139,3 +139,6 @@ button.chip:hover { background: #f1e6c8; }
 .row .tag.same.similar { background: #fff1d1; color: #7a5200; }
 .formula-box.lines .fline { white-space: pre-wrap; word-break: break-word; }
 .row .tag.same.block { background: #e6effa; color: #1f4e8c; }
+.row button.ret { flex: none; border: 1px solid #b9d3f0; background: #eef5fd; color: #1f4e8c; border-radius: 10px; font: inherit; font-size: 11px; padding: 0 6px; margin-right: 4px; cursor: pointer; white-space: nowrap; }
+.row button.ret:hover { background: #dbeafb; }
+.row button.ret.unchecked { border-style: dashed; color: #555; background: #f6f6f6; }

@@ -57,7 +57,9 @@ function cfColl() { return { load() {}, items: [] }; }
 function makeRange(sheet, addr) {
   if (addr === undefined) return { conditionalFormats: cfColl() };
   addr = addr.replace(/\$/g, "");
-  if (/^([A-Z]+:[A-Z]+|\d+:\d+)$/.test(addr)) return { load() {}, cellCount: 1048576, _s: sheet, _a: addr, set rowHidden(v) { global.log.push("rowHidden=" + v + " " + sheet + "!" + addr); }, set columnHidden(v) { global.log.push("colHidden=" + v + " " + sheet + "!" + addr); } };
+  if (/^([A-Z]+:[A-Z]+|\d+:\d+)$/.test(addr)) return { load() {}, cellCount: 1048576, _s: sheet, _a: addr,
+    get columnHidden() { return (global.hiddenCols || []).includes(sheet + "!" + addr.split(":")[0]); }, get rowHidden() { return false; },
+    set rowHidden(v) { global.log.push("rowHidden=" + v + " " + sheet + "!" + addr); }, set columnHidden(v) { global.log.push("colHidden=" + v + " " + sheet + "!" + addr); } };
   const cells = cellsOf(addr);
   const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(addr); const c1 = colN(m[1]), r1 = +m[2], c2 = m[3] ? colN(m[3]) : c1, r2 = m[4] ? +m[4] : r1;
   const grid = fn => { const out = []; for (let r = r1; r <= r2; r++) { const row = []; for (let c = c1; c <= c2; c++) { const a = F.numToCol(c) + r; row.push(fn(get(sheet, a) || C("", "", ""), a)); } out.push(row); } return out; };
@@ -90,7 +92,7 @@ const ctx = {
   workbook: {
     getActiveCell() { return { load() {}, address: global.active }; },
     onSelectionChanged: { add() {} },
-    worksheets: { onChanged: { add(f) { global.onChanged = f; } }, load() {}, get items() { return Object.keys(book).map(n => ({ name: n, shapes: { load() {}, items: [] }, getRange: a => makeRange(n, a) })); }, getItem(n) { if (!book[n]) throw new Error("no sheet " + n); return { load() {}, get visibility() { return (global.hiddenSheets || {})[n] || "Visible"; },
+    worksheets: { onChanged: { add(f) { global.onChanged = f; } }, load() {}, get items() { return Object.keys(book).map(n => ({ name: n, get visibility() { return (global.hiddenSheets || {})[n] || "Visible"; }, shapes: { load() {}, items: [] }, getRange: a => makeRange(n, a) })); }, getItem(n) { if (!book[n]) throw new Error("no sheet " + n); return { load() {}, get visibility() { return (global.hiddenSheets || {})[n] || "Visible"; },
       set visibility(v) { if (global.lockStructure) { fail = { code: "AccessDenied" }; return; } global.log.push("sheet " + n + "=" + v); global.hiddenSheets = global.hiddenSheets || {}; if (v === "Visible") delete global.hiddenSheets[n]; else global.hiddenSheets[n] = v; }, getRange: a => makeRange(n, a), getRanges: a => ({ select() { global.selected = n + "!" + a; } }), activate() {}, names: { getItemOrNullObject: () => nul } }; } },
     names: { load() {}, items: [{ name: "TaxRate", type: "Range", getRangeOrNullObject() { return { load() {}, isNullObject: false, address: "Premissas!$B$4" }; } }], getItemOrNullObject: () => nul },
     functions: new Functions()
@@ -122,7 +124,7 @@ const assert = require("assert");
   assert.deepStrictEqual([...d.querySelectorAll("#list b.hit")].map(b => b.textContent), ["Premissas!$B$4"]);
   key("ArrowDown"); key("ArrowRight"); await wait();
   console.log("2 expanded:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.3"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.4"', 'href="' + site + 'taskpane.css"'));
   // E12 is in hidden column E: tagged before reaching it, shown automatically, hidden again on demand
   console.log("3 tag before reaching:", rows().filter(r => r.includes("E12")));
   assert.ok(rows().some(r => r.includes("E12") && r.includes("oculta")));
@@ -166,7 +168,7 @@ const assert = require("assert");
   console.log("5 card:", T("formulaBox"), "| hint:", T("hints"));
   assert.strictEqual(T("formulaBox"), "=B8*1,05");
   console.log("  tree:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.3"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.4"', 'href="' + site + 'taskpane.css"'));
   const num = [...d.querySelectorAll("#formulaBox span")].find(x => x.textContent === "1,05");
   num.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true })); await wait();
   const box = d.getElementById("editBox");
@@ -231,10 +233,14 @@ const assert = require("assert");
   // lookups: the returned cell
   global.active = "Lista!D1"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
   console.log("12 INDEX:", rows());
-  assert.ok(rows().some(r => r.includes("célula retornada: B3")));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/index.html", d.documentElement.outerHTML.replace(/href="taskpane.css[^"]*"/, 'href="' + site + 'taskpane.css"'));
+  assert.ok(rows()[0].includes("↳ B3") && !rows().some(r => r.includes("célula retornada")));
   global.active = "Lista!D2"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
   console.log("  VLOOKUP:", rows());
-  assert.ok(rows().some(r => r.includes("célula retornada: B2")));
+  assert.ok(rows()[0].includes("↳ B2"));
+  d.querySelector("#list .ret").click(); await wait(); await wait(); await wait();
+  assert.strictEqual(T("cellAddr"), "Lista!B2");
+
   global.active = "Lista!D3"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
   console.log("13 long formula lines:", d.querySelectorAll("#formulaBox .fline").length, "| button:", T("btnFmt"));
   assert.ok(d.querySelectorAll("#formulaBox .fline").length > 3);
@@ -254,6 +260,18 @@ const assert = require("assert");
   assert.ok(rows().some(r => r.includes("A1:A8") && r.includes("8 inputs · bloco")));
   assert.ok(rows().some(r => r.startsWith("C1")));
   d.getElementById("btnFinal").click(); await wait();
+  // whole column hidden: shown when the highlight reaches the range
+  global.active = "Lista!D4"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
+  global.hiddenCols = ["Lista!A"]; global.log = [];
+  const iA = rows().findIndex(r => r.startsWith("▸A:A"));
+  d.getElementById("list").dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  d.getElementById("list").dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  for (let i = 0; i < 12; i++) await wait();
+  console.log("18 whole column:", iA, global.log, T("btnRehide"));
+  assert.ok(global.log.includes("colHidden=false Lista!A:A"));
+  assert.ok(/coluna A/.test(T("btnRehide")));
+  d.getElementById("btnRehide").click(); await wait(); await wait();
+  global.hiddenCols = [];
   global.active = "Lista!D3"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
   // going to a cell, and the message for a hidden sheet
   global.selected = null; d.getElementById("cellAddr").click(); await wait(); await wait();

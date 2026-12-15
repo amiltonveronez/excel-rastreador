@@ -6,7 +6,7 @@
   <title>Rastreador de Fórmulas</title>
   <!-- Official Microsoft library for Office add-ins. The page loads nothing else from outside. -->
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <link rel="stylesheet" href="taskpane.css?v=5.3">
+  <link rel="stylesheet" href="taskpane.css?v=5.4">
 </head>
 <body>
   <header class="toolbar">
@@ -23,7 +23,7 @@
 
   <div id="help" class="help hidden" role="dialog" aria-label="Ajuda">
     <div class="help-head"><b>Como usar o Rastreador</b><button id="helpClose" class="icon" title="Fechar (Esc)">✕</button></div>
-    <p><b>De onde vem:</b> segue a fórmula da célula. ▸ abre cada parte, com o resultado ao lado; › entra numa célula, que passa a ser a analisada. Em INDEX, PROCV (VLOOKUP), PROCH (HLOOKUP) e PROCX (XLOOKUP), a linha "célula retornada" mostra de onde veio o valor. Fórmulas longas aparecem com um argumento por linha ("Mostrar em uma linha" volta ao texto corrido).</p>
+    <p><b>De onde vem:</b> segue a fórmula da célula. ▸ abre cada parte, com o resultado ao lado; › entra numa célula, que passa a ser a analisada. Em INDEX, PROCV (VLOOKUP), PROCH (HLOOKUP) e PROCX (XLOOKUP), a própria linha da função ganha a etiqueta "↳ célula" com a célula de onde veio o valor (clique nela, ou tecla R, para entrar). Com "?", o painel não conseguiu conferir o valor. Fórmulas longas aparecem com um argumento por linha ("Mostrar em uma linha" volta ao texto corrido).</p>
     <p><b>Para onde vai:</b> lista as células que usam a analisada, por aba. Fórmulas copiadas aparecem juntas numa linha (▸ abre o grupo). "Mesma lógica" junta fórmulas iguais em que uma referência fixa ($) muda de célula para célula: costuma ser ajuste à mão, vale conferir. Em cada fórmula, o trecho que aponta para a célula analisada fica em negrito.</p>
     <p><b>Até o fim:</b> botão ao lado das abas (ou tecla F). Em "De onde vem" mostra só os inputs que alimentam a célula por qualquer caminho; em "Para onde vai", só os destinos finais. O número ao lado de cada aba passa a contar esse fim da cadeia. Em "De onde vem" o mapa é feito por etapas: a lista cresce enquanto o Excel continua livre, e desligar para.</p>
     <p><b>Trilha:</b> os endereços no topo mostram o caminho percorrido; clique num deles para voltar.</p>
@@ -83,8 +83,8 @@
 
   <div id="loading" class="loading hidden">Carregando…</div>
 
-  <script src="formula.js?v=5.3"></script>
-  <script src="evaluator.js?v=5.3"></script>
-  <script src="taskpane.js?v=5.3"></script>
+  <script src="formula.js?v=5.4"></script>
+  <script src="evaluator.js?v=5.4"></script>
+  <script src="taskpane.js?v=5.4"></script>
 </body>
 </html>

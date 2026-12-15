@@ -2,6 +2,22 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## 5.4 (15/12/2026), manifest 1.4 (sem troca)
+
+Ajustes do teste da 5.3.
+
+**Mudou**
+- "Célula retornada" agora fica na própria linha da função, como etiqueta "↳ Tabela!B254" (antes era uma linha separada). Vale igual para INDEX, VLOOKUP, HLOOKUP e XLOOKUP, na célula analisada ou numa parte da fórmula. Clique na etiqueta (ou tecla R com a linha selecionada) para entrar na célula. Com "?", o painel não conseguiu conferir o valor.
+- Aba oculta mais visível: linhas que apontam para uma aba oculta ganham a etiqueta "aba oculta" (e "aba reexibida" depois que o painel mostra a aba); ao mostrar, aparece um aviso; o botão do topo diz o que vai ocultar ("ocultar de novo: aba Oculta"; com vários itens, a lista aparece ao passar o mouse).
+
+**Corrigido**
+- Intervalos com colunas ou linhas ocultas (por exemplo Tabela!A:A com a coluna A oculta): ao chegar no intervalo, o painel mostra as colunas e linhas ocultas que ele cobre e oculta de novo depois, como já fazia com células.
+
+**Roteiro de teste** (o arquivo de exemplo é o mesmo da 5.3)
+1. Testes!B5, B6 e B7: a etiqueta "↳ Tabela!B254" (ou B124) aparece na primeira linha, à direita da fórmula, e não há mais linha "célula retornada". Clique nela: entra em Tabela!B254. Volte (←) e teste a tecla R.
+2. Testes!B8: antes de navegar, a linha Oculta!B5 tem a etiqueta "aba oculta". Ao selecioná-la, aparece o aviso, a etiqueta vira "aba reexibida" e o botão do topo mostra "ocultar de novo: aba Oculta".
+3. Oculte a coluna A da aba Tabela. Testes!B10, "De onde vem": selecione a linha Tabela!A:A. A coluna aparece, o aviso explica, e "ocultar de novo: coluna Tabela!A" a esconde de novo.
+
 ## 5.3 (15/12/2026), manifest 1.4 (sem troca)
 
 Ajustes do teste da 5.2.
