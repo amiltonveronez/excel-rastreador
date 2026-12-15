@@ -48,5 +48,8 @@ const env = {
   assert.deepStrictEqual(await v("=IF(XYZFUNC(1),1,2)"), { t: "unknown" });
   assert.deepStrictEqual(await v("=TaxRate*100"), { t: "num", v: 34 });
   assert.deepStrictEqual(await v('=1<"a"'), { t: "bool", v: true });
+  E.setDecimal(",");
+  assert.deepStrictEqual(await v('="x"&10.5'), { t: "str", v: "x10,5" });
+  E.setDecimal(".");
   console.log("All evaluator tests passed.");
 })().catch(e => { console.error(e); process.exit(1); });

@@ -2,6 +2,44 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## 5.5 (15/12/2026), manifest 1.4 (sem troca)
+
+Revisão final antes do instalador (revisão técnica e de experiência do usuário).
+
+**Segurança do arquivo**
+- "Ocultar de novo" passa a ocultar item por item. Se uma aba foi renomeada, apagada ou protegida, os outros itens ainda voltam a ficar ocultos, e o painel avisa o que não deu.
+- Linhas e colunas inseridas ou excluídas enquanto você rastreia: o painel acompanha a mudança e não oculta a linha ou coluna errada depois.
+- Abas "muito ocultas" (escondidas pelo editor de macros) não são mais mostradas; o painel avisa e continua exibindo os dados.
+- Itens que ficaram visíveis de uma sessão anterior: o painel pergunta antes de ocultar ("Ocultar" / "Deixar visível").
+- Editar fórmula: antes de gravar, o painel relê a célula; se ela mudou no Excel, nada é alterado.
+
+**Estabilidade e resultados**
+- "Até o fim" para ao entrar em outra célula, voltar, fazer nova análise ou esconder o painel.
+- "Para onde vai" + "Até o fim": se o Excel não responder para uma célula, ela não aparece como destino final; o painel avisa que o resultado pode estar incompleto.
+- "Seguir seleção" em arquivo lento não confunde mais a navegação do painel com um clique seu.
+- Texto com número (por exemplo "Taxa "&10,5) mostra a vírgula decimal nos resultados parciais.
+- Referências de matriz dinâmica (A1#) passam a valer pelo intervalo inteiro, não só pela primeira célula.
+- ↻ espera o "ocultar de novo" terminar; os atalhos voltam a funcionar se o Excel não responder a uma abertura do painel.
+
+**Clareza**
+- Avisos amarelos mais curtos ("Aba Oculta reexibida. Volta a ficar oculta ao sair…") e que somem sozinhos em alguns segundos. Erros e perguntas continuam até você agir.
+- Um termo só: "input" (o cartão da célula dizia "valor digitado").
+- Ajuda (ⓘ) com "Começo rápido", legenda das etiquetas e a seção de problemas com atalhos no fim; teclas R e F incluídas.
+- Aviso de atualização da instalação mais curto; depois de fechado, não volta para a mesma versão.
+- Erro ao editar fórmula sem detalhe técnico (fica ao passar o mouse). Contagem das abas e o traço "—" com explicação ao passar o mouse.
+- Acessibilidade: contraste maior nos textos cinza, contorno visível no foco do teclado, nomes nos botões de ícone para leitores de tela.
+
+**Excel em português**
+- Os nomes das funções aparecem como na barra de fórmulas do seu Excel (por exemplo ÍNDICE e CORRESP num Excel em português). Com isso, o duplo clique no editor também seleciona o trecho certo.
+
+**Roteiro de teste** (baixe de novo o Exemplo-Rastreador.xlsx: ele ganhou a aba MuitoOculta e Testes!B11 e B12)
+1. Ajuda (ⓘ): confira o "Começo rápido" e a legenda das etiquetas.
+2. Testes!B8: selecione Oculta!B5. O aviso é curto e some sozinho depois de alguns segundos; o botão "ocultar de novo: aba Oculta" continua.
+3. Testes!B11 (usa MuitoOculta!B5): selecione a linha de MuitoOculta!B5. O painel não mostra a aba e avisa que ela é "muito oculta"; os dados continuam no painel.
+4. Testes!B12: a fórmula ="Taxa "&10,5&"%" mostra "Taxa 10,5%" no resultado, com vírgula.
+5. Linha inserida: em Testes!B5, oculte a linha 254 da aba Tabela, entre na célula retornada (↳ Tabela!B254) para a linha aparecer, depois insira uma linha acima (na linha 10 da Tabela) e clique em "ocultar de novo": deve ocultar a linha certa (agora a 255).
+6. Qualquer célula com input: o cartão diz "input" (e não "valor digitado").
+
 ## 5.4 (15/12/2026), manifest 1.4 (sem troca)
 
 Ajustes do teste da 5.3.

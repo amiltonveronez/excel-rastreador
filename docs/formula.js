@@ -231,7 +231,18 @@
   // "1,05" and separates arguments with ";". With a decimal point, formulas stay as written.
   var DEC = ",";
   function setDecimal(d) { DEC = d === "." ? "." : ","; }
+  // Function names as the user's Excel shows them (ÍNDICE, PROCV...), learned by comparing
+  // each formula with its local version, as Excel gives both.
+  var LOCAL_FN = {};
+  function learnLocal(formula, local) {
+    if (!formula || !local || formula === local) return;
+    var a = tokenize(formula).filter(function (t) { return t.type === "func"; });
+    var b = tokenize(local).filter(function (t) { return t.type === "func"; });
+    if (a.length !== b.length) return;
+    a.forEach(function (t, i) { if (b[i].text.toUpperCase() !== t.text.toUpperCase()) LOCAL_FN[t.name] = b[i].text; });
+  }
   function displayText(t) {
+    if (t.type === "func" && LOCAL_FN[t.name]) return LOCAL_FN[t.name];
     if (DEC === ",") {
       if (t.type === "sep" && t.text === ",") return ";";
       if (t.type === "number") return t.text.replace(".", ",");
@@ -513,7 +524,7 @@
     parse: parse, nodeText: nodeText,
     tokenize: tokenize, toSemicolons: toSemicolons, displayText: displayText, analyze: analyze, setDecimal: setDecimal,
     splitAddressList: splitAddressList, parseFullAddress: parseFullAddress, expandRange: expandRange,
-    quoteSheet: quoteSheet, unquoteSheet: unquoteSheet, layout: layout, isValidCell: isValidCell, numToCol: numToCol
+    quoteSheet: quoteSheet, learnLocal: learnLocal, unquoteSheet: unquoteSheet, layout: layout, isValidCell: isValidCell, numToCol: numToCol
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.FormulaParser = api;

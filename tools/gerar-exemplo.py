@@ -122,6 +122,11 @@ ws = wb.create_sheet("Oculta"); head(ws, "Aba oculta")
 ws["A5"] = "Fator"; ws["B5"] = 2; ws["B5"].font = BLUE
 ws.sheet_state = "hidden"
 
+# MuitoOculta: a "very hidden" sheet (only the macro editor shows it); the panel does not show it
+ws = wb.create_sheet("MuitoOculta"); head(ws, "Aba muito oculta")
+ws["A5"] = "Fator"; ws["B5"] = 3; ws["B5"].font = BLUE
+ws.sheet_state = "veryHidden"
+
 # Testes: one cell per test of the checklist (CHANGELOG, "Roteiro de teste")
 ws = wb.create_sheet("Testes"); head(ws, "Células para o roteiro de teste")
 ws.column_dimensions["A"].width = 60; ws.column_dimensions["B"].width = 14
@@ -132,6 +137,8 @@ tests = [
  (8, "Usa uma célula de aba oculta (Oculta!B5)", "=Oculta!B5*10"),
  (9, "Total do acumulado (Até o fim: 3.000 inputs)", "=Acumulado!B3004"),
  (10, "SUMIFS com colunas inteiras (sem \"Outras células usadas\")", '=SUMIFS(Tabela!B:B,Tabela!A:A,"P120")'),
+ (11, "Usa uma célula de aba muito oculta (MuitoOculta!B5)", "=MuitoOculta!B5*10"),
+ (12, "Texto com número decimal (resultado parcial com vírgula)", '="Taxa "&10.5&"%"'),
 ]
 for r, lbl, f in tests:
     ws[f"A{r}"] = lbl; ws[f"A{r}"].font = BLACK

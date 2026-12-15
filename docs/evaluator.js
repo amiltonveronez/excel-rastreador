@@ -28,7 +28,9 @@
       default: return UNKNOWN;
     }
   }
-  function excelString(v) { return String(Number(v.toPrecision(15))); }
+  var DEC = ".";   // the decimal separator Excel uses when a number becomes text ("," in pt-BR)
+  function setDecimal(d) { DEC = d || "."; }
+  function excelString(v) { var t = String(Number(v.toPrecision(15))); return DEC === "." ? t : t.replace(".", DEC); }
   function toText(r) {
     switch (r.t) {
       case "str": return r;
@@ -201,7 +203,7 @@
     }
   }
 
-  var api = { evaluate: evaluate, binary: binary, compare: compare, UNKNOWN: UNKNOWN };
+  var api = { evaluate: evaluate, setDecimal: setDecimal, binary: binary, compare: compare, UNKNOWN: UNKNOWN };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.FormulaEvaluator = api;
 })(this);

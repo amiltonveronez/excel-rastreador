@@ -1,8 +1,9 @@
 /*
- * taskpane.js: the side panel of the "Rastreador de Fórmulas" add-in (version 4.2).
+ * taskpane.js: the side panel of the "Rastreador de Fórmulas" add-in (version: see VERSION).
  * Reads the workbook through the official Excel JavaScript API (Office.js) and never
- * sends its data anywhere. It writes to the workbook only when you click "Aplicar" in
- * the formula editor (and, at startup, to remove highlights left by versions 3.1 to 4.1).
+ * sends its data anywhere. It writes to the workbook only in two cases: a formula edited
+ * and applied with "Aplicar" (or undone with "Desfazer alteração"), and hidden rows,
+ * columns and sheets that it shows while you trace and hides again afterwards.
  *
  * Model:
  * - S.path (breadcrumb): cells walked through; the last one is the cell being analyzed.
@@ -19,7 +20,7 @@
   var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
   var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
   var MAX_INDENT = 7;
-  var VERSION = "5.4";
+  var VERSION = "5.5";
   var MANIFEST_LATEST = 4;   // must match "?mv=" in the manifest's taskpane URL
   var MAX_DEP = 10000;       // dependents read (in blocks) per level
 
@@ -36,7 +37,26 @@
   function label(ref, sheet) { return (ref.sheet === sheet ? "" : F.quoteSheet(ref.sheet) + "!") + ref.address; }
   function fullLabel(ref) { return F.quoteSheet(ref.sheet) + "!" + ref.address; }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-  function showMsg(text, isErr) { var m = $("msg"); m.textContent = text; m.className = "msg" + (isErr ? " err" : ""); }
+  /** Errors stay until the next action; information goes away by itself after a few seconds
+   *  (keep=true for questions that wait for a key, like the Esc prompt). */
+  function showMsg(text, isErr, keep) {
+    var m = $("msg"); m.textContent = text; m.className = "msg" + (isErr ? " err" : "");
+    m.setAttribute("role", isErr ? "alert" : "status");
+    clearTimeout(S.msgTimer);
+    if (!isErr && !keep) S.msgTimer = setTimeout(function () { if (m.textContent === text) m.className = "msg hidden"; }, 8000);
+  }
+  /** A message with buttons; it stays until one is clicked. */
+  function showAsk(text, actions) {
+    var m = $("msg");
+    m.textContent = text; m.className = "msg ask";
+    var bar = el("div", "ask-bar");
+    actions.forEach(function (a) {
+      var b = el("button", "ask-btn", a.label);
+      b.onclick = function () { m.className = "msg hidden"; m.textContent = ""; a.fn(); };
+      bar.appendChild(b);
+    });
+    m.appendChild(bar);
+  }
   function hideMsg() { $("msg").className = "msg hidden"; }
   function busy(on) { S.busy += on ? 1 : -1; $("loading").classList.toggle("hidden", S.busy <= 0); }
   function friendlyError(e) {
@@ -92,6 +112,7 @@
       if (old && manifestVersion() >= 4) { logShortcut(tab, action, "nome antigo, ignorado"); return Promise.resolve(); }
       if (S.keyBusy || (S.keyAt && now - S.keyAt < 350)) { logShortcut(tab, action, "repetido, ignorado"); return Promise.resolve(); }
       S.keyBusy = true; S.keyAt = now;
+      setTimeout(function () { if (S.keyAt === now) S.keyBusy = false; }, 5000);   // never stuck if Excel does not answer
       logShortcut(tab, action);
       // Same shortcut again, on the same cell and tab, with the panel open: hide the panel
       // The other shortcut, on the same cell: switch tab
@@ -122,12 +143,13 @@
   function askRehide() {
     S.askRehide = true;
     var n = S.unhidden.length;
-    showMsg("O Rastreador mostrou " + n + (n === 1 ? " linha, coluna ou aba que estava oculta" : " linhas, colunas ou abas que estavam ocultas") + ". Enter: ocultar de novo e fechar. Esc: manter visíveis e fechar.", false);
+    showMsg("O Rastreador mostrou " + n + (n === 1 ? " linha, coluna ou aba que estava oculta" : " linhas, colunas ou abas que estavam ocultas") + ". Enter: ocultar de novo e fechar. Esc: manter visíveis e fechar.", false, true);
     $("msg").classList.add("ask");
   }
   function endAsk() { S.askRehide = false; $("msg").classList.remove("ask"); hideMsg(); }
   function keepUnhidden() { endAsk(); S.unhidden = []; saveUnhidden(); refreshHiddenUi(); }
   function hidePane() {
+    S.finalToken++;   // a running "Até o fim" map belongs to the previous cell
     if (!(window.Office && Office.addin && Office.addin.hide)) return Promise.resolve();
     clearTimeout(S.syncTimer); clearTimeout(S.selTimer);
     rehide();
@@ -199,7 +221,7 @@
     // When the workbook changes, levels kept in memory are no longer trustworthy
     if (Office.context.requirements.isSetSupported("ExcelApi", "1.9")) {
       Excel.run(function (ctx) {
-        ctx.workbook.worksheets.onChanged.add(function () { S.cache = {}; });
+        ctx.workbook.worksheets.onChanged.add(function (ev) { S.cache = {}; shiftUnhidden(ev); });
         return ctx.sync();
       }).catch(function () { /* optional */ });
     }
@@ -220,12 +242,12 @@
         parts.forEach(function (p) { if (p.type === "decimal") S.dec = p.value; if (p.type === "group") S.grp = p.value; });
       } catch (e) { /* keep defaults */ }
     };
-    if (!Office.context.requirements.isSetSupported("ExcelApi", "1.11")) { fallback(); F.setDecimal(S.dec || ","); return Promise.resolve(); }
+    if (!Office.context.requirements.isSetSupported("ExcelApi", "1.11")) { fallback(); F.setDecimal(S.dec || ","); if (E.setDecimal) E.setDecimal(S.dec || ","); return Promise.resolve(); }
     return Excel.run(function (ctx) {
       var nf = ctx.application.cultureInfo.numberFormat;
       nf.load("numberDecimalSeparator,numberGroupSeparator");
       return ctx.sync().then(function () { S.dec = nf.numberDecimalSeparator; S.grp = nf.numberGroupSeparator; });
-    }).catch(fallback).then(function () { F.setDecimal(S.dec || ","); });
+    }).catch(fallback).then(function () { F.setDecimal(S.dec || ","); if (E.setDecimal) E.setDecimal(S.dec || ","); });
   }
 
   function onSelectionChanged() {
@@ -238,6 +260,7 @@
   /** Starts from the active cell. With a tab (shortcuts), that tab is kept; without one
    *  (button, "Seguir seleção"), a typed value opens straight on "Para onde vai". */
   function analyzeSelection(tab) {
+    S.finalToken++;   // a running "Até o fim" map belongs to the previous cell
     busy(true);
     Excel.run(function (ctx) {
       var cell = ctx.workbook.getActiveCell();
@@ -286,6 +309,7 @@
             info.isFormula = typeof f === "string" && f.charAt(0) === "=";
             info.formula = info.isFormula ? f : null;
             info.formulaLocal = info.isFormula ? (r.formulasLocal ? r.formulasLocal[0][0] : F.toSemicolons(f)) : null;
+            if (info.isFormula) F.learnLocal(f, info.formulaLocal);
             info.r1c1 = info.isFormula && r.formulasR1C1 ? r.formulasR1C1[0][0] : null;
             info.text = r.text[0][0];
             info.value = r.values[0][0];
@@ -411,6 +435,7 @@
       var ws = ctx.workbook.worksheets.getItem(sheet);
       ws.load("visibility");
       return ctx.sync().then(function () {
+        if (ws.visibility === "VeryHidden") { var vh = new Error("veryhidden"); vh.hiddenSheet = "VeryHidden"; throw vh; }
         if (ws.visibility !== "Visible") {
           // Same rule as hidden rows and columns: show it while tracing, hide it again later
           var was = ws.visibility;
@@ -418,21 +443,24 @@
           return ctx.sync().then(function () {
             S.unhidden = S.unhidden.concat([{ sheet: sheet, kind: "sheet", id: was }]);
             saveUnhidden(); refreshHiddenUi();
-            showMsg("A aba " + sheet + " estava oculta. O Rastreador mostrou a aba para você ver; ela volta a ficar oculta ao fechar o painel, numa nova análise ou no botão \"ocultar de novo\" (no topo).", false);
+            showMsg("Aba " + sheet + " reexibida. Volta a ficar oculta ao sair (ou em \"ocultar de novo\").", false);
           }, function (e) { var err = new Error("hidden"); err.hiddenSheet = was; err.cause = e; throw err; });
         }
       }).then(function () {
         ws.activate();
+        S.suppressUntil = Date.now() + 1500;   // set again right before: the reads above can take a while on big files
         if (addrs.length === 1) ws.getRange(addrs[0]).select();
         else ws.getRanges(addrs.join(",")).select();
         return ctx.sync();
       });
     }); }).then(function () {
+      S.suppressUntil = Math.max(S.suppressUntil, Date.now() + 600);
       S.excelSheet = sheet;
       // Changing the sheet can pull the keyboard to the grid: try to bring it back to the panel
       if (changedSheet) refocus();
     }).catch(function (e) {
-      if (e && e.hiddenSheet) showMsg("A aba " + sheet + " está oculta e o Excel não deixou mostrá-la (a estrutura da pasta de trabalho pode estar protegida). O painel continua mostrando os dados.", true);
+      if (e && e.hiddenSheet === "VeryHidden") showMsg("A aba " + sheet + " está muito oculta (escondida pelo editor de macros); o Rastreador não a mostra. Os dados continuam aqui no painel.", false);
+      else if (e && e.hiddenSheet) showMsg("A aba " + sheet + " está oculta e o Excel não deixou mostrá-la (a estrutura da pasta de trabalho pode estar protegida). O painel continua mostrando os dados.", true);
       else showMsg(friendlyError(e), true);
     });
   }
@@ -447,6 +475,8 @@
    *  exists, the panel shows a note with the steps to replace it. */
   function checkManifest() {
     if (manifestVersion() >= MANIFEST_LATEST) return;
+    var noteKey = "rastreador.avisoAtualizacao." + MANIFEST_LATEST;
+    try { if (localStorage.getItem(noteKey)) return; } catch (x) { /* */ }
     $("updNote").classList.remove("hidden");
     $("updLink").onclick = function (e) {
       e.preventDefault();
@@ -454,7 +484,7 @@
       try { if (Office.context.ui && Office.context.ui.openBrowserWindow) { Office.context.ui.openBrowserWindow(url); return; } } catch (x) { /* fall back */ }
       window.open(url, "_blank");
     };
-    $("updClose").onclick = function () { $("updNote").classList.add("hidden"); };
+    $("updClose").onclick = function () { $("updNote").classList.add("hidden"); try { localStorage.setItem(noteKey, "1"); } catch (x) { /* */ } };
   }
 
   function syncSoon(refs) {
@@ -464,10 +494,12 @@
 
   // ---------- navigation ----------
   function drill(ref) {
+    S.finalToken++;   // a running "Até o fim" map belongs to the previous cell
     if (S.level) S.level.lastFocus = { sheet: ref.sheet, address: ref.address };
     S.final = false; S.path.push({ sheet: ref.sheet, address: ref.address }); loadLevel(null, true);
   }
   function upTo(index) {
+    S.finalToken++;   // a running "Até o fim" map belongs to the previous cell
     if (index < 0 || index >= S.path.length - 1) return;
     var leaving = S.path[index + 1];
     S.path = S.path.slice(0, index + 1);
@@ -541,6 +573,26 @@
     if (n.args) n.args.forEach(function (a) { walkAst(a, fn); });
   }
 
+  /** A1# (dynamic array): Excel tells the range the array spills to now; the token then
+   *  stands for that whole range (its text stays A1#). */
+  function resolveSpills(toks, sheet) {
+    if (!toks.length || !Office.context.requirements.isSetSupported("ExcelApi", "1.12")) return Promise.resolve();
+    return Excel.run(function (ctx) {
+      var rs = toks.map(function (t) {
+        var r = ctx.workbook.worksheets.getItem(t.sheet || sheet).getRange(t.address.replace(/\$/g, "")).getSpillingToRangeOrNullObject();
+        r.load("address");
+        return r;
+      });
+      return ctx.sync().then(function () {
+        rs.forEach(function (r, i) {
+          if (r.isNullObject) return;
+          var p = F.parseFullAddress(r.address, toks[i].sheet || sheet);
+          toks[i].address = p.address; toks[i].kind = p.address.indexOf(":") >= 0 ? "range" : "cell";
+        });
+      });
+    }).catch(function () { /* keeps the anchor cell */ });
+  }
+
   /** Builds the tree of the analyzed cell's formula and computes every piece. Null when no formula. */
   function buildTree(info, precAreas) {
     if (!info.isFormula) return Promise.resolve(null);
@@ -559,7 +611,9 @@
     var seenNames = {};
     var uniqueNames = nameToks.filter(function (t) { var k = t.name.toUpperCase(); if (seenNames[k]) return false; seenNames[k] = 1; return true; });
 
-    return resolveNames(uniqueNames, sheet).then(function (resolved) {
+    return resolveSpills(refToks.filter(function (t) { return t.spill; }), sheet).then(function () {
+      return resolveNames(uniqueNames, sheet);
+    }).then(function (resolved) {
       var nameMap = {};
       resolved.forEach(function (r) { nameMap[r.token.name.toUpperCase()] = r; });
       var refList = [], seen = {};
@@ -1053,6 +1107,7 @@
           r.formulas.forEach(function (row, y) {
             row.forEach(function (f, x) {
               var isF = typeof f === "string" && f.charAt(0) === "=";
+              if (isF && r.formulasLocal && x < 3) F.learnLocal(f, r.formulasLocal[y][x]);
               infos.push({
                 sheet: a.sheet, address: F.numToCol(c0 + x) + (r0 + y), cells: 1, isFormula: isF,
                 formula: isF ? f : null, formulaLocal: isF ? (r.formulasLocal ? r.formulasLocal[y][x] : F.toSemicolons(f)) : null,
@@ -1169,7 +1224,7 @@
         if (!fallback.length) { res.done = true; report(); return Promise.resolve(res); }
         // structured references, spill (#), unknown names, INDIRECT/OFFSET: Excel tells these
         return linksMany(fallback.splice(0, 40), "prec").then(function (lists) {
-          lists.forEach(function (l) { l.forEach(function (x) { push(x.sheet, x.address); }); });
+          lists.forEach(function (l) { if (!l) { res.unchecked++; return; } l.forEach(function (x) { push(x.sheet, x.address); }); });
           return step();
         });
       }
@@ -1238,7 +1293,8 @@
         });
       });
     }).catch(function () {
-      if (cells.length <= 15) return Promise.all(cells.map(function (c) { return fetchLinks(c, dir).catch(function () { return []; }); }));
+      // null = Excel did not answer for this cell (not the same as "none")
+      if (cells.length <= 15) return Promise.all(cells.map(function (c) { return fetchLinks(c, dir).catch(function () { return null; }); }));
       var half = Math.ceil(cells.length / 2);
       return Promise.all([linksMany(cells.slice(0, half), dir), linksMany(cells.slice(half), dir)]).then(function (x) { return x[0].concat(x[1]); });
     });
@@ -1271,6 +1327,7 @@
       return linksMany(part, "dep").then(function (lists) {
         lists.forEach(function (l, i) {
           res.scanned++;
+          if (!l) { res.unchecked++; return; }
           if (!l.length) { finals.push(part[i]); res.found = finals.length; } else add(l);
         });
         res.elapsed = Date.now() - t0;
@@ -1309,6 +1366,10 @@
     var L = S.level;
     $("tabPrec").classList.toggle("active", S.tab === "prec");
     $("tabDep").classList.toggle("active", S.tab === "dep");
+    $("tabPrec").setAttribute("aria-selected", S.tab === "prec" ? "true" : "false");
+    $("tabDep").setAttribute("aria-selected", S.tab === "dep" ? "true" : "false");
+    $("cntPrec").title = S.final ? "Inputs no fim da cadeia" : "Células usadas diretamente pela fórmula";
+    $("cntDep").title = S.final ? "Destinos finais: células que nenhuma outra usa" : "Células que usam esta diretamente";
     $("tabDep").disabled = !S.hasDeps;
     if (!S.hasDeps) $("tabDep").title = "Esta versão do Excel não informa dependentes aos suplementos (precisa do Microsoft 365 atualizado).";
     // With "Até o fim" on, each tab counts the end of the chain (inputs / final destinations)
@@ -1340,7 +1401,7 @@
     $("filter").classList.add("hidden");
     if (!L.tree) {
       appendRootRow(list);
-      var empty = L.info.valueType === "Empty" ? "Nenhuma: a célula está vazia." : "Nenhuma: a célula não tem fórmula, é um valor digitado (input).";
+      var empty = L.info.valueType === "Empty" ? "Nenhuma: a célula está vazia." : "Nenhuma: a célula é um input (valor digitado, sem fórmula). Em \"Para onde vai\" (tecla Tab) você vê quem usa este valor.";
       if (S.hasDeps && L.dep.cellCount) empty += " Em \"Para onde vai\" (tecla Tab) você vê " + (L.dep.cellCount === 1 ? "a célula que a usa." : "as " + L.dep.cellCount + " células que a usam.");
       list.appendChild(el("div", "empty", empty));
       return;
@@ -1385,7 +1446,9 @@
     if (cyclic) row.appendChild(el("span", "tag cyc", "já na trilha"));
     if (n.cellRef) hiddenTag(row, n.cellRef, knownHidden(n.cellRef.sheet, n.cellRef.address));
     if (n.returned) row.appendChild(returnedChip(n.returned));
-    row.appendChild(el("span", "v", n.resText));
+    var vEl = el("span", "v", n.resText);
+    if (n.resText === "—") vEl.title = "Sem resultado próprio calculado aqui: abra (▸) para ver as partes.";
+    row.appendChild(vEl);
     var canDrill = !!(n.cellRef && !cyclic && n.info && n.info.cells === 1 && !n.isRoot);
     var go = el("button", "go" + (canDrill ? "" : " off"), "›");
     go.title = isInput ? "Entrar nesta célula: em \"Para onde vai\" você vê onde mais ela é usada" : "Entrar nesta célula (ela passa a ser a célula analisada)";
@@ -1500,6 +1563,7 @@
     if (res.dynamic) notes.push(fmtNum(res.dynamic) + (res.dynamic === 1 ? " fórmula usa" : " fórmulas usam") + " INDIRECT ou OFFSET: o caminho delas pode estar incompleto.");
     if (res.skippedAreas) notes.push(dir === "prec" ? fmtNum(res.skippedAreas) + " intervalos não puderam ser lidos (por exemplo, aba que não existe mais)." : "Colunas ou linhas inteiras não foram lidas célula a célula.");
     if (res.circular && n) notes.push("A cadeia tem referência circular.");
+    if (res.unchecked) notes.push("O Excel não respondeu para " + fmtNum(res.unchecked) + (res.unchecked === 1 ? " célula" : " células") + " (por exemplo, em modo de edição): o resultado pode estar incompleto.");
     if (dir === "prec") notes.push("Números escritos dentro das fórmulas não entram.");
     list.appendChild(el("div", "final-h", head));
     if (notes.length) list.appendChild(el("div", "final-n", notes.join(" ")));
@@ -1645,7 +1709,15 @@
         : "A aba " + ref.sheet + " está oculta no Excel. Ao chegar nesta célula, o Rastreador mostra a aba para você ver.";
       row.insertBefore(ts, v0 || null);
     }
-    if (!hidden || !(hidden.row || hidden.col)) return null;
+    if (!hidden || !(hidden.row || hidden.col)) {
+      // Hidden before but already shown by the panel (for example through a whole column A:A)
+      var p0 = ref && cellParts(ref.address);
+      if (!p0) return null;
+      var byRow = S.unhidden.some(function (u) { return u.sheet === ref.sheet && u.kind === "row" && String(u.id) === p0.row; });
+      var byCol = S.unhidden.some(function (u) { return u.sheet === ref.sheet && u.kind === "col" && u.id === p0.col; });
+      if (!byRow && !byCol) return null;
+      hidden = { row: byRow, col: byCol };
+    }
     var what = hidden.row && hidden.col ? "linha e coluna ocultas" : hidden.row ? "linha oculta" : "coluna oculta";
     var shown = isShown(ref, hidden);
     var t = el("span", "tag hid" + (shown ? " shown" : ""), shown ? "reexibida" : "oculta");
@@ -1711,7 +1783,7 @@
         return ctx.sync().then(function () {
           S.unhidden = S.unhidden.concat(todo.map(function (p) { return { sheet: sheet, kind: p.kind, id: p.id }; }));
           saveUnhidden(); refreshHiddenUi();
-          showMsg("O intervalo tinha " + (todo.length === 1 ? unhiddenLabel({ sheet: sheet, kind: todo[0].kind, id: todo[0].id }) + " oculta" : todo.length + " linhas ou colunas ocultas") + ". O Rastreador mostrou para você ver; volta a ficar oculto ao fechar o painel, numa nova análise ou em \"ocultar de novo\".", false);
+          showMsg((todo.length === 1 ? unhiddenLabel({ sheet: sheet, kind: todo[0].kind, id: todo[0].id }).replace(/^./, function (c) { return c.toUpperCase(); }) + " reexibida" : todo.length + " linhas ou colunas reexibidas") + ". Volta a ficar oculto ao sair (ou em \"ocultar de novo\").", false);
         });
       });
     }).catch(function () { /* best effort: the selection still happens */ });
@@ -1719,16 +1791,24 @@
   function rehide() {
     if (!S.unhidden || !S.unhidden.length) return Promise.resolve();
     var list = S.unhidden; S.unhidden = [];
-    return Excel.run(function (ctx) {
-      list.forEach(function (u) {
-        var ws = ctx.workbook.worksheets.getItem(u.sheet);
-        if (u.kind === "row") ws.getRange(u.id + ":" + u.id).rowHidden = true;
-        else if (u.kind === "col") ws.getRange(u.id + ":" + u.id).columnHidden = true;
+    // One item at a time: a renamed, deleted or protected sheet must not stop the others
+    var failed = [];
+    var order = list.filter(function (u) { return u.kind !== "sheet"; }).concat(list.filter(function (u) { return u.kind === "sheet"; }));
+    return order.reduce(function (p, u) {
+      return p.then(function () {
+        return Excel.run(function (ctx) {
+          var ws = ctx.workbook.worksheets.getItem(u.sheet);
+          if (u.kind === "row") ws.getRange(u.id + ":" + u.id).rowHidden = true;
+          else if (u.kind === "col") ws.getRange(u.id + ":" + u.id).columnHidden = true;
+          else ws.visibility = u.id === "VeryHidden" ? "VeryHidden" : "Hidden";
+          return ctx.sync();
+        }).catch(function (e) { if (!(e && e.code === "ItemNotFound")) failed.push(u); });
       });
-      // Sheets last, after their rows and columns; Excel moves to another sheet if needed
-      list.forEach(function (u) { if (u.kind === "sheet") ctx.workbook.worksheets.getItem(u.sheet).visibility = u.id === "VeryHidden" ? "VeryHidden" : "Hidden"; });
-      return ctx.sync();
-    }).catch(function () { /* best effort */ }).then(function () { saveUnhidden(); refreshHiddenUi(); });
+    }, Promise.resolve()).then(function () {
+      S.unhidden = failed.concat(S.unhidden);
+      saveUnhidden(); refreshHiddenUi();
+      if (failed.length) showMsg("Não foi possível ocultar de novo: " + failed.map(unhiddenLabel).join("; ") + " (a aba pode estar protegida). O botão \"ocultar de novo\" continua disponível.", true);
+    });
   }
   function storeKey() {
     var url = "";
@@ -1741,11 +1821,36 @@
     try { if (S.unhidden.length) localStorage.setItem(k, JSON.stringify(S.unhidden)); else localStorage.removeItem(k); } catch (e) { /* storage not available */ }
   }
   /** Hides again what an earlier session showed and could not hide (Excel closed meanwhile). */
+  /** Asks before hiding what an earlier session left visible (it may be days later). */
   function restoreLeftovers() {
-    try {
-      var raw = localStorage.getItem(storeKey());
-      if (raw) { S.unhidden = JSON.parse(raw) || []; rehide(); }
-    } catch (e) { /* */ }
+    var list = [], k = storeKey();
+    if (!k) return;
+    try { list = JSON.parse(localStorage.getItem(k) || "[]") || []; } catch (e) { return; }
+    if (!list.length) return;
+    S.unhidden = list;
+    refreshHiddenUi();
+    showAsk("Da última vez, o Rastreador deixou visível o que estava oculto: " + list.slice(0, 6).map(unhiddenLabel).join("; ") + (list.length > 6 ? "; …" : "") + ". Ocultar de novo?",
+      [{ label: "Ocultar", fn: function () { rehide(); } },
+       { label: "Deixar visível", fn: function () { S.unhidden = []; saveUnhidden(); refreshHiddenUi(); } }]);
+  }
+  /** Rows or columns inserted or deleted while the panel keeps a list: move the numbers along. */
+  function shiftUnhidden(ev) {
+    var t = ev && ev.changeType;
+    if (!S.unhidden.length || !/^(Row|Column)(Inserted|Deleted)$/.test(t || "")) return;
+    var sheet = S.sheetIds && S.sheetIds[ev.worksheetId];
+    if (!sheet) return;
+    var isRow = t.indexOf("Row") === 0, ins = /Inserted$/.test(t), q = rectOf(String(ev.address || "").split("!").pop());
+    if (!q) return;
+    var a = isRow ? q.r1 : q.c1, b = isRow ? q.r2 : q.c2, n = b - a + 1;
+    S.unhidden = S.unhidden.filter(function (u) {
+      if (u.sheet !== sheet || u.kind !== (isRow ? "row" : "col")) return true;
+      var v = isRow ? +u.id : colNum(u.id);
+      if (ins) { if (v >= a) v += n; }
+      else { if (v >= a && v <= b) return false; if (v > b) v -= n; }
+      u.id = isRow ? String(v) : F.numToCol(v);
+      return true;
+    });
+    saveUnhidden(); refreshHiddenUi();
   }
   function unhiddenLabel(u) {
     if (u.kind === "sheet") return "aba " + u.sheet;
@@ -1803,9 +1908,11 @@
         });
       }).then(function () {
         var ws = ctx.workbook.worksheets;
-        ws.load("items/name,items/visibility");
+        ws.load("items/name,items/visibility,items/id");
         return ctx.sync().then(function () {
-          var vis = {};
+          var vis = {}, ids = {};
+          ws.items.forEach(function (w) { ids[w.id] = w.name; });
+          S.sheetIds = ids;
           ws.items.forEach(function (w) { if (w.visibility !== "Visible") vis[w.name] = w.visibility; });
           S.sheetHidden = vis;
           if (S.level) refreshHiddenUi();
@@ -1926,14 +2033,15 @@
     // Loads the panel again from the site (newest version) and restarts it, like turning it off and on.
     if (S.undo.length && !S.reloadArmed) {
       S.reloadArmed = true;
-      showMsg("Recarregar apaga o \"Desfazer alteração\" do painel (o Ctrl+Z do Excel continua valendo). Clique em ↻ de novo para confirmar.", false);
+      showMsg("Recarregar apaga o \"Desfazer alteração\" do painel (o Ctrl+Z do Excel continua valendo). Clique em ↻ de novo para confirmar.", false, true);
       setTimeout(function () { S.reloadArmed = false; }, 6000);
       return;
     }
-    rehide();
-    var u = new URL(window.location.href);
-    u.searchParams.set("t", String(Date.now()));
-    window.location.replace(u.toString());
+    rehide().then(function () {
+      var u = new URL(window.location.href);
+      u.searchParams.set("t", String(Date.now()));
+      window.location.replace(u.toString());
+    });
   }
 
   /** Bottom line. For a cell that uses the analyzed one, its reference is bold, as in the list. */
@@ -2114,7 +2222,11 @@
     var ref = { sheet: info.sheet, address: info.address };
     var before = { formula: info.formulaLocal, text: info.text };
     busy(true);
-    writeFormula(ref, next).then(function (newText) {
+    // Read the cell again first: it may have changed in Excel after the panel read it
+    readFormulaLocal(ref).then(function (now) {
+      if (now !== before.formula) { var ch = new Error("changed"); ch.changedTo = now; throw ch; }
+      return writeFormula(ref, next);
+    }).then(function (newText) {
       S.undo.push({ ref: ref, formula: before.formula, after: S.lastWritten });
       S.lastUndoKey = key(ref);
       $("btnUndo").classList.remove("hidden");
@@ -2123,7 +2235,13 @@
       S.lastEditMsg = "Fórmula de " + fullLabel(ref) + " alterada. Valor: " + before.text + " → " + newText + ". Para voltar, use \"Desfazer alteração\".";
       loadLevel();
     }).catch(function (e) {
-      $("editMsg").textContent = "O Excel não aceitou essa fórmula, e nada foi alterado. Confira a escrita (funções e separadores como na barra de fórmulas). Detalhe: " + ((e && (e.message || e.code)) || e);
+      if (e && e.changedTo !== undefined) {
+        $("editMsg").textContent = "A célula mudou no Excel depois que o painel a leu (agora: " + e.changedTo + "). Nada foi alterado. Feche o editor e confira antes de editar de novo.";
+        S.cache = {};
+        return;
+      }
+      $("editMsg").textContent = "O Excel não aceitou essa fórmula, e nada foi alterado. Confira os nomes das funções e os separadores (como na barra de fórmulas).";
+      $("editMsg").title = "Detalhe técnico: " + ((e && (e.message || e.code)) || e);
     }).then(function () { busy(false); });
   }
   function undoEdit() {
@@ -2164,7 +2282,7 @@
     var kind = $("cellKind");
     if (info.isFormula) { kind.textContent = "fórmula"; kind.className = "badge formula"; }
     else if (info.valueType === "Empty") { kind.textContent = "vazia"; kind.className = "badge"; }
-    else { kind.textContent = "valor digitado"; kind.className = "badge input"; }
+    else { kind.textContent = "input"; kind.className = "badge input"; kind.title = "Valor digitado, sem fórmula"; }
     $("cellValue").textContent = info.text;
     var box = $("formulaBox"), hints = [];
     box.innerHTML = "";

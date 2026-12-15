@@ -82,3 +82,10 @@ F.setDecimal(".");
 assert.strictEqual(F.toSemicolons("=B8*1.05+ROUND(A1,2)"), "=B8*1.05+ROUND(A1,2)");
 F.setDecimal(",");
 console.log("Decimal display tests passed.");
+
+// function names as the user's Excel shows them (learned from formula + local formula)
+F.learnLocal('=INDEX(B1:B3,MATCH("c",A1:A3,0))', '=ÍNDICE(B1:B3;CORRESP("c";A1:A3;0))');
+assert.strictEqual(F.toSemicolons('=INDEX(C1:C9,MATCH(2.5,D1:D9,0))'), '=ÍNDICE(C1:C9;CORRESP(2,5;D1:D9;0))');
+F.learnLocal('=SUM(A1:A3)', '=SUM(A1:A3)');   // English Excel: nothing to learn
+assert.strictEqual(F.toSemicolons('=SUM(A1)'), '=SUM(A1)');
+console.log("Local function name tests passed.");

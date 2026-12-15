@@ -92,7 +92,7 @@ const ctx = {
   workbook: {
     getActiveCell() { return { load() {}, address: global.active }; },
     onSelectionChanged: { add() {} },
-    worksheets: { onChanged: { add(f) { global.onChanged = f; } }, load() {}, get items() { return Object.keys(book).map(n => ({ name: n, get visibility() { return (global.hiddenSheets || {})[n] || "Visible"; }, shapes: { load() {}, items: [] }, getRange: a => makeRange(n, a) })); }, getItem(n) { if (!book[n]) throw new Error("no sheet " + n); return { load() {}, get visibility() { return (global.hiddenSheets || {})[n] || "Visible"; },
+    worksheets: { onChanged: { add(f) { global.onChanged = f; } }, load() {}, get items() { return Object.keys(book).map(n => ({ name: n, id: n, get visibility() { return (global.hiddenSheets || {})[n] || "Visible"; }, shapes: { load() {}, items: [] }, getRange: a => makeRange(n, a) })); }, getItem(n) { if (!book[n]) throw new Error("no sheet " + n); return { load() {}, get visibility() { return (global.hiddenSheets || {})[n] || "Visible"; },
       set visibility(v) { if (global.lockStructure) { fail = { code: "AccessDenied" }; return; } global.log.push("sheet " + n + "=" + v); global.hiddenSheets = global.hiddenSheets || {}; if (v === "Visible") delete global.hiddenSheets[n]; else global.hiddenSheets[n] = v; }, getRange: a => makeRange(n, a), getRanges: a => ({ select() { global.selected = n + "!" + a; } }), activate() {}, names: { getItemOrNullObject: () => nul } }; } },
     names: { load() {}, items: [{ name: "TaxRate", type: "Range", getRangeOrNullObject() { return { load() {}, isNullObject: false, address: "Premissas!$B$4" }; } }], getItemOrNullObject: () => nul },
     functions: new Functions()
@@ -124,7 +124,7 @@ const assert = require("assert");
   assert.deepStrictEqual([...d.querySelectorAll("#list b.hit")].map(b => b.textContent), ["Premissas!$B$4"]);
   key("ArrowDown"); key("ArrowRight"); await wait();
   console.log("2 expanded:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.4"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.5"', 'href="' + site + 'taskpane.css"'));
   // E12 is in hidden column E: tagged before reaching it, shown automatically, hidden again on demand
   console.log("3 tag before reaching:", rows().filter(r => r.includes("E12")));
   assert.ok(rows().some(r => r.includes("E12") && r.includes("oculta")));
@@ -168,7 +168,7 @@ const assert = require("assert");
   console.log("5 card:", T("formulaBox"), "| hint:", T("hints"));
   assert.strictEqual(T("formulaBox"), "=B8*1,05");
   console.log("  tree:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.4"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.5"', 'href="' + site + 'taskpane.css"'));
   const num = [...d.querySelectorAll("#formulaBox span")].find(x => x.textContent === "1,05");
   num.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true })); await wait();
   const box = d.getElementById("editBox");
@@ -270,7 +270,13 @@ const assert = require("assert");
   console.log("18 whole column:", iA, global.log, T("btnRehide"));
   assert.ok(global.log.includes("colHidden=false Lista!A:A"));
   assert.ok(/coluna A/.test(T("btnRehide")));
+  // a column inserted before it: the panel keeps track (A becomes B)
+  global.onChanged({ changeType: "ColumnInserted", worksheetId: "Lista", address: "Lista!A:A" }); await wait();
+  console.log("   after column insert:", T("btnRehide"));
+  assert.ok(/coluna B/.test(T("btnRehide")));
+  global.log = [];
   d.getElementById("btnRehide").click(); await wait(); await wait();
+  assert.ok(global.log.includes("colHidden=true Lista!B:B"));
   global.hiddenCols = [];
   global.active = "Lista!D3"; d.getElementById("btnUse").click(); await wait(); await wait(); await wait();
   // going to a cell, and the message for a hidden sheet
@@ -290,6 +296,14 @@ const assert = require("assert");
   console.log("   protected:", T("msg"));
   assert.strictEqual(global.selected, null);
   assert.ok(/protegida/.test(T("msg")));
-  global.lockStructure = false; global.hiddenSheets = {};
+  global.lockStructure = false;
+  // "very hidden" sheets are not shown
+  global.hiddenSheets = { Lista: "VeryHidden" }; global.selected = null;
+  d.getElementById("cellAddr").click(); await wait(); await wait(); await wait();
+  console.log("   very hidden:", T("msg"));
+  assert.strictEqual(global.selected, null);
+  assert.strictEqual(global.hiddenSheets.Lista, "VeryHidden");
+  assert.ok(/muito oculta/.test(T("msg")));
+  global.hiddenSheets = {};
   console.log("UI mock tests passed.");
 })().catch(e => { console.error("FAILED", e); process.exit(1); });
