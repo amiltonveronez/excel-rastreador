@@ -20,7 +20,7 @@
   var PAGE = 50, MAX_EXPAND = 2000, MAX_INFO = 1000, FILTER_FROM = 15, MAX_CHILD_CELLS = 200;
   var SYNC_DELAY = 250;   // ms before Excel follows the highlight (avoids flicker when holding an arrow)
   var MAX_INDENT = 7;
-  var VERSION = "5.5";
+  var VERSION = "5.6";
   var MANIFEST_LATEST = 4;   // must match "?mv=" in the manifest's taskpane URL
   var MAX_DEP = 10000;       // dependents read (in blocks) per level
 
@@ -1401,7 +1401,7 @@
     $("filter").classList.add("hidden");
     if (!L.tree) {
       appendRootRow(list);
-      var empty = L.info.valueType === "Empty" ? "Nenhuma: a célula está vazia." : "Nenhuma: a célula é um input (valor digitado, sem fórmula). Em \"Para onde vai\" (tecla Tab) você vê quem usa este valor.";
+      var empty = L.info.valueType === "Empty" ? "Nenhuma: a célula está vazia." : "Nenhuma: a célula é um input (valor digitado, sem fórmula).";
       if (S.hasDeps && L.dep.cellCount) empty += " Em \"Para onde vai\" (tecla Tab) você vê " + (L.dep.cellCount === 1 ? "a célula que a usa." : "as " + L.dep.cellCount + " células que a usam.");
       list.appendChild(el("div", "empty", empty));
       return;
@@ -1745,12 +1745,21 @@
     todo = todo.filter(function (u, i) { var k = hiddenKey(u.sheet, u.kind, u.id); return have.indexOf(k) < 0 && todo.findIndex(function (x) { return hiddenKey(x.sheet, x.kind, x.id) === k; }) === i; });
     if (!todo.length) return Promise.resolve();
     return Excel.run(function (ctx) {
-      todo.forEach(function (u) {
-        var ws = ctx.workbook.worksheets.getItem(u.sheet);
-        if (u.kind === "row") ws.getRange(u.id + ":" + u.id).rowHidden = false;
-        else ws.getRange(u.id + ":" + u.id).columnHidden = false;
+      // What the panel knows may be old (rows inserted since): check Excel first, and only
+      // show (and remember) what is really hidden now
+      var rs = todo.map(function (u) {
+        var r = ctx.workbook.worksheets.getItem(u.sheet).getRange(u.id + ":" + u.id);
+        r.load(u.kind === "row" ? "rowHidden" : "columnHidden");
+        return r;
       });
-      return ctx.sync();
+      return ctx.sync().then(function () {
+        todo = todo.filter(function (u, i) { return u.kind === "row" ? rs[i].rowHidden === true : rs[i].columnHidden === true; });
+        todo.forEach(function (u) {
+          var r = ctx.workbook.worksheets.getItem(u.sheet).getRange(u.id + ":" + u.id);
+          if (u.kind === "row") r.rowHidden = false; else r.columnHidden = false;
+        });
+        return ctx.sync();
+      });
     }).then(function () {
       S.unhidden = S.unhidden.concat(todo);
       saveUnhidden(); refreshHiddenUi();
@@ -1833,10 +1842,37 @@
       [{ label: "Ocultar", fn: function () { rehide(); } },
        { label: "Deixar visível", fn: function () { S.unhidden = []; saveUnhidden(); refreshHiddenUi(); } }]);
   }
+  /** Rows or columns inserted or deleted: the cells in the trail move with them, and the
+   *  analyzed cell is read again at its new address. */
+  function structureChanged(ev) {
+    var sheet = S.sheetIds && S.sheetIds[ev.worksheetId], q = rectOf(String(ev.address || "").split("!").pop());
+    if (!sheet || !q || !S.path.length) return;
+    var isRow = ev.changeType.indexOf("Row") === 0, ins = /Inserted$/.test(ev.changeType);
+    var a = isRow ? q.r1 : q.c1, b = isRow ? q.r2 : q.c2, n = b - a + 1, cut = -1, moved = false;
+    S.path.forEach(function (p, i) {
+      if (p.sheet !== sheet || cut >= 0) return;
+      var m = /^([A-Z]+)(\d+)$/.exec(p.address);
+      if (!m) return;
+      var v = isRow ? +m[2] : colNum(m[1]);
+      if (ins) { if (v >= a) { v += n; moved = true; } }
+      else if (v >= a && v <= b) { cut = i; return; }
+      else if (v > b) { v -= n; moved = true; }
+      p.address = isRow ? m[1] + v : F.numToCol(v) + m[2];
+    });
+    if (cut === 0) { analyzeSelection(); return; }   // the analyzed cell itself was deleted: start from the selection
+    if (cut > 0) { S.path = S.path.slice(0, cut); moved = true; }
+    if (moved || S.path.some(function (p) { return p.sheet === sheet; })) {
+      clearTimeout(S.structTimer);
+      S.structTimer = setTimeout(function () { S.cache = {}; S.finalToken++; loadLevel(); }, 400);
+    }
+  }
   /** Rows or columns inserted or deleted while the panel keeps a list: move the numbers along. */
   function shiftUnhidden(ev) {
     var t = ev && ev.changeType;
-    if (!S.unhidden.length || !/^(Row|Column)(Inserted|Deleted)$/.test(t || "")) return;
+    if (!/^(Row|Column)(Inserted|Deleted)$/.test(t || "")) return;
+    S.hiddenMap = {};   // hidden marks were read by address: they no longer match
+    structureChanged(ev);
+    if (!S.unhidden.length) return;
     var sheet = S.sheetIds && S.sheetIds[ev.worksheetId];
     if (!sheet) return;
     var isRow = t.indexOf("Row") === 0, ins = /Inserted$/.test(t), q = rectOf(String(ev.address || "").split("!").pop());

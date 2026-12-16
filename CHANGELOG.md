@@ -2,6 +2,17 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## 5.6 (16/12/2026), manifest 1.4 (sem troca)
+
+**Corrigido**
+- Linhas ou colunas inseridas/excluídas durante o rastreamento: a trilha e a célula analisada acompanham a mudança (por exemplo, Tabela!B254 vira Tabela!B255 quando se insere uma linha acima) e o painel relê a célula no novo endereço. Antes, o painel continuava apontando para o endereço antigo e podia reexibir e depois ocultar uma linha que não era a original.
+- Antes de reexibir uma linha ou coluna, o painel confere no Excel se ela está mesmo oculta; só guarda para "ocultar de novo" o que ele realmente mostrou.
+- Frase repetida no aviso de célula sem fórmula ("Em \"Para onde vai\"…" aparecia duas vezes). Os testes automáticos agora acusam qualquer frase repetida nos avisos do painel.
+
+**Roteiro de teste**
+1. Repita o item 5 da 5.5: oculte Tabela!254, em Testes!B5 clique em "↳ Tabela!B254", insira uma linha na linha 10 da Tabela. O topo do painel passa a mostrar Tabela!B255 (mesmo valor 259) e "ocultar de novo: linha 255". Clique em "ocultar de novo" e depois, várias vezes, nas linhas de "De onde vem" e em "ocultar de novo": só a linha 255 (P250) deve sumir; nenhuma outra.
+2. Premissas!B3: a mensagem de "De onde vem" aparece sem frase repetida.
+
 ## 5.5 (15/12/2026), manifest 1.4 (sem troca)
 
 Revisão final antes do instalador (revisão técnica e de experiência do usuário).

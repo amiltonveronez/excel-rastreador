@@ -58,7 +58,8 @@ function makeRange(sheet, addr) {
   if (addr === undefined) return { conditionalFormats: cfColl() };
   addr = addr.replace(/\$/g, "");
   if (/^([A-Z]+:[A-Z]+|\d+:\d+)$/.test(addr)) return { load() {}, cellCount: 1048576, _s: sheet, _a: addr,
-    get columnHidden() { return (global.hiddenCols || []).includes(sheet + "!" + addr.split(":")[0]); }, get rowHidden() { return false; },
+    get columnHidden() { const c = addr.split(":")[0]; return /^[A-Z]+$/.test(c) && (global.hiddenCols || []).some(k => k === c || k === sheet + "!" + c); },
+    get rowHidden() { const r = addr.split(":")[0]; return /^\d+$/.test(r) && (global.hiddenRows || []).some(k => String(k) === r); },
     set rowHidden(v) { global.log.push("rowHidden=" + v + " " + sheet + "!" + addr); }, set columnHidden(v) { global.log.push("colHidden=" + v + " " + sheet + "!" + addr); } };
   const cells = cellsOf(addr);
   const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(addr); const c1 = colN(m[1]), r1 = +m[2], c2 = m[3] ? colN(m[3]) : c1, r2 = m[4] ? +m[4] : r1;
@@ -119,15 +120,24 @@ const assert = require("assert");
   const rows = () => [...d.querySelectorAll("#list > *")].map(r => (r.classList.contains("sel") ? "*" : "") + r.textContent.replace(/\s+/g, " ").trim());
   const key = k => d.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true }));
   const pause = ms => new Promise(r => setTimeout(r, ms));
+  // no sentence may appear twice in the same message (a repeated phrase is a text bug)
+  const repeats = new Set();
+  const repeatWatch = setInterval(() => {
+    d.querySelectorAll("#msg, .empty, .final-h, .final-n, .hint, #preview, #editMsg").forEach(e => {
+      const parts = e.textContent.split(/(?<=[.!?])\s+/).map(x => x.trim()).filter(x => x.length > 12);
+      const heads = parts.map(x => x.split(/\s+/).slice(0, 5).join(" "));   // same start = said twice
+      heads.forEach((x, i) => { if (x.split(" ").length === 5 && heads.indexOf(x) !== i) repeats.add(parts[i]); });
+    });
+  }, 50);
   console.log("1 auto tab on input (button-like start):", d.getElementById("tabDep").classList.contains("active"), rows());
   console.log("  hit bold:", [...d.querySelectorAll("#list b.hit")].map(b => b.textContent));
   assert.deepStrictEqual([...d.querySelectorAll("#list b.hit")].map(b => b.textContent), ["Premissas!$B$4"]);
   key("ArrowDown"); key("ArrowRight"); await wait();
   console.log("2 expanded:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.5"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/dep.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.6"', 'href="' + site + 'taskpane.css"'));
   // E12 is in hidden column E: tagged before reaching it, shown automatically, hidden again on demand
   console.log("3 tag before reaching:", rows().filter(r => r.includes("E12")));
-  assert.ok(rows().some(r => r.includes("E12") && r.includes("oculta")));
+  assert.ok(rows().some(r => r.includes("E12") && (r.includes("oculta") || r.includes("reexibida"))));
   key("ArrowDown"); key("ArrowDown"); key("ArrowDown"); await wait(); await pause(350); await wait();
   console.log("  reached E12:", rows().filter(r => r[0] === "*"), global.log);
   console.log("  preview bold:", T("preview"), [...d.querySelectorAll("#preview b.hit")].map(b => b.textContent));
@@ -168,7 +178,7 @@ const assert = require("assert");
   console.log("5 card:", T("formulaBox"), "| hint:", T("hints"));
   assert.strictEqual(T("formulaBox"), "=B8*1,05");
   console.log("  tree:", rows());
-  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.5"', 'href="' + site + 'taskpane.css"'));
+  if (process.env.SNAP) fs.writeFileSync(process.env.SNAP + "/prec.html", d.documentElement.outerHTML.replace('href="taskpane.css?v=5.6"', 'href="' + site + 'taskpane.css"'));
   const num = [...d.querySelectorAll("#formulaBox span")].find(x => x.textContent === "1,05");
   num.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true })); await wait();
   const box = d.getElementById("editBox");
@@ -270,6 +280,10 @@ const assert = require("assert");
   console.log("18 whole column:", iA, global.log, T("btnRehide"));
   assert.ok(global.log.includes("colHidden=false Lista!A:A"));
   assert.ok(/coluna A/.test(T("btnRehide")));
+  // rows inserted above the analyzed cell: the trail follows it (D4 becomes D6)
+  global.onChanged({ changeType: "RowInserted", worksheetId: "Lista", address: "Lista!1:2" }); for (let i = 0; i < 4; i++) await wait();
+  console.log("   trail after row insert:", T("crumbs"));
+  assert.ok(/D6/.test(T("crumbs")));
   // a column inserted before it: the panel keeps track (A becomes B)
   global.onChanged({ changeType: "ColumnInserted", worksheetId: "Lista", address: "Lista!A:A" }); await wait();
   console.log("   after column insert:", T("btnRehide"));
@@ -305,5 +319,8 @@ const assert = require("assert");
   assert.strictEqual(global.hiddenSheets.Lista, "VeryHidden");
   assert.ok(/muito oculta/.test(T("msg")));
   global.hiddenSheets = {};
+  clearInterval(repeatWatch);
+  console.log("  repeated sentences:", [...repeats]);
+  assert.strictEqual(repeats.size, 0);
   console.log("UI mock tests passed.");
 })().catch(e => { console.error("FAILED", e); process.exit(1); });
