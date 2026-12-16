@@ -2,6 +2,26 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## Instalador 1.0 (16/12/2026), suplemento 5.6 sem troca
+
+**Novo**
+- `docs/instalador/Rastreador-Instalador.cmd`: instala, atualiza ou desinstala o Rastreador só no usuário do Windows, sem administrador e sem pasta compartilhada. Baixa o manifest do site para `%LOCALAPPDATA%\RastreadorFormulas`, cadastra esse arquivo no registro (`HKCU\Software\Microsoft\Office\16.0\WEF\Developer`, valor com o Id do suplemento) e limpa o cache de suplementos do Office. Usa sempre a versão mais recente do site.
+- `docs/instalador/Rastreador-Instalador-5.6.cmd`: o mesmo instalador apontando para a cópia fixa `docs/v5.6/` (piloto). Apagar essa pasta desliga todas as instalações feitas com ele.
+- O instalador detecta o cadastro antigo por pasta compartilhada (catálogo confiável com "Rastreador" no endereço) e pergunta antes de removê-lo. A pasta e os arquivos dela não são apagados.
+- `tools/gerar-instalador.py` gera os instaladores e as pastas de piloto (uma pasta de piloto nunca é sobrescrita). `test/instalador.test.js` confere os arquivos gerados.
+
+**Decidido**
+- Script de um clique em vez de pasta compartilhada ou AppSource (loja da Microsoft). A Microsoft documenta esse registro como carregamento para teste (sideload); serve para distribuição local entre pessoas conhecidas.
+
+**Roteiro de teste** (no seu PC, que hoje usa a pasta compartilhada)
+1. Feche o Excel. Baixe `https://amiltonveronez.github.io/excel-rastreador/instalador/Rastreador-Instalador-5.6.cmd`. Se o navegador avisar sobre o arquivo, escolha manter. Opcional: clique com o botão direito > Editar (ou abra no Bloco de Notas) para ler o script.
+2. Dê dois cliques no arquivo. Se aparecer "O Windows protegeu o computador", clique em Mais informações > Executar assim mesmo. Esperado: a janela mostra "canal: piloto 5.6", "não instalado por este instalador" e "Também existe o cadastro antigo por pasta compartilhada".
+3. Escolha 1. Quando perguntar sobre o cadastro antigo, responda S. Esperado: "Cadastro antigo removido", "Cache… limpo" e "Rastreador instalado (manifest 1.4.0.0, canal piloto 5.6)".
+4. Abra `Exemplo-Rastreador.xlsx`, aba Testes, célula B5 (INDEX/MATCH). Esperado: um só botão do Rastreador na guia Home; Ctrl+Q abre o painel; a ajuda mostra a versão 5.6. Se o Excel perguntar sobre os atalhos, escolha o Rastreador.
+5. Feche o Excel. Baixe e rode `Rastreador-Instalador.cmd` (sem número), escolha 1. Esperado: "Rastreador atualizado (manifest 1.4.0.0 -> 1.4.0.0, canal mais recente)". Abra o Excel e repita o item 4.
+6. Com o Excel aberto, rode `Rastreador-Instalador.cmd` e escolha 2. Esperado: pede para fechar o Excel e espera. Feche, tecle Enter. Esperado: "Removido: registro do suplemento, pasta RastreadorFormulas". Abra o Excel: o Rastreador não aparece.
+7. Rode `Rastreador-Instalador.cmd` de novo e escolha 1, para continuar usando.
+
 ## 5.6 (16/12/2026), manifest 1.4 (sem troca)
 
 **Corrigido**

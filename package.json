@@ -3,7 +3,7 @@
   "private": true,
   "description": "Rastreador de Fórmulas: Excel add-in (Office.js) served from docs/ by GitHub Pages.",
   "scripts": {
-    "test": "node test/formula.test.js && node test/evaluator.test.js && node test/ui.mock.js"
+    "test": "node test/formula.test.js && node test/evaluator.test.js && node test/instalador.test.js && node test/ui.mock.js"
   },
   "devDependencies": {
     "jsdom": "^24.0.0"

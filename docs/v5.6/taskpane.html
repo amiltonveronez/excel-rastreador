@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rastreador de Fórmulas</title>
+  <!-- Official Microsoft library for Office add-ins. The page loads nothing else from outside. -->
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <link rel="stylesheet" href="taskpane.css?v=5.6">
+</head>
+<body>
+  <header class="toolbar">
+    <button id="btnUse" class="primary" title="Começar a análise pela célula selecionada na planilha">Analisar seleção</button>
+    <label class="follow" title="Quando marcado, toda célula que você clicar na planilha passa a ser analisada automaticamente">
+      <input type="checkbox" id="chkFollow"> Seguir seleção
+    </label>
+    <span class="tools">
+      <button id="btnRehide" class="chip hidden"></button>
+      <button id="btnReload" class="icon" aria-label="Recarregar" title="Recarregar: busca a versão mais nova do painel e reinicia o Rastreador (útil também se algo travar)">↻</button>
+      <button id="btnHelp" class="icon" title="Ajuda" aria-label="Ajuda">ⓘ</button>
+    </span>
+  </header>
+
+  <div id="help" class="help hidden" role="dialog" aria-label="Ajuda">
+    <div class="help-head"><b>Como usar o Rastreador</b><button id="helpClose" class="icon" title="Fechar (Esc)" aria-label="Fechar a ajuda">✕</button></div>
+    <p class="quick"><b>Começo rápido:</b> selecione uma célula e aperte <b>Ctrl+Q</b> (de onde vem) ou <b>Ctrl+Shift+Q</b> (para onde vai). ↑ ↓ escolhem, → abre ou entra, ← volta, <b>F</b> liga "Até o fim", Esc esconde o painel.</p>
+    <p><b>De onde vem:</b> segue a fórmula da célula. ▸ abre cada parte, com o resultado ao lado; › entra numa célula, que passa a ser a analisada. Fórmulas longas aparecem com um argumento por linha ("Mostrar em uma linha" volta ao texto corrido).</p>
+    <p><b>Para onde vai:</b> lista as células que usam a analisada, por aba. Em cada fórmula, o trecho que aponta para a célula analisada fica em negrito.</p>
+    <p><b>Até o fim:</b> botão ao lado das abas (ou tecla F). Em "De onde vem" mostra só os inputs que alimentam a célula por qualquer caminho; em "Para onde vai", só os destinos finais (células que nenhuma outra usa). O número ao lado de cada aba passa a contar esse fim da cadeia. O mapa é feito por etapas: a lista cresce enquanto o Excel continua livre, e desligar para.</p>
+    <p><b>Etiquetas:</b></p>
+    <ul class="legend">
+      <li><span class="tag">input</span> valor digitado, sem fórmula.</li>
+      <li><span class="tag same">4 células · mesma fórmula</span> fórmula copiada; ▸ abre o grupo.</li>
+      <li><span class="tag same similar">mesma lógica</span> fórmulas iguais em que uma referência fixa ($) muda de célula para célula: costuma ser ajuste à mão, vale conferir.</li>
+      <li><span class="tag same block">3.000 inputs · bloco</span> inputs vizinhos; ▸ abre a lista.</li>
+      <li><span class="ret-demo">↳ Tabela!B254</span> em INDEX, PROCV (VLOOKUP), PROCH (HLOOKUP) e PROCX (XLOOKUP): a célula de onde veio o valor. Clique, ou tecla R, para entrar. Com "?", o painel não conseguiu conferir o valor.</li>
+      <li><span class="tag hid">oculta</span> <span class="tag hid shown">reexibida</span> linha, coluna ou aba oculta; ao chegar nela, o Rastreador mostra e depois oculta de novo.</li>
+      <li><span class="tag cyc">já na trilha</span> a célula já está no caminho percorrido (evita andar em círculo).</li>
+      <li><b>—</b> parte sem resultado próprio: abra (▸) para ver as partes.</li>
+    </ul>
+    <p><b>Ocultas:</b> o que o Rastreador mostrou volta a ficar oculto ao fechar o painel no X, numa nova análise ou no botão "ocultar de novo" (no topo). Ao apertar Esc, o painel pergunta: Enter oculta de novo, Esc mantém visível. Abas "muito ocultas" (escondidas pelo editor de macros) não são mostradas.</p>
+    <p><b>Editar a fórmula:</b> "Editar fórmula" ou duplo clique na fórmula. Nada muda até você clicar em Aplicar; "Desfazer alteração" volta a anterior.</p>
+    <p><b>Teclado:</b> com o painel em foco, ↑ ↓ escolhem (o Excel acompanha), → abre ou entra, ← fecha ou volta, Enter seleciona no Excel, Tab troca a aba, F liga "Até o fim", R entra na célula retornada (↳), Esc limpa o filtro ou esconde o painel.</p>
+    <p><b>Trilha e recarregar:</b> os endereços no topo mostram o caminho percorrido; clique num deles para voltar. ↻ busca a versão mais nova e reinicia o Rastreador.</p>
+    <p><b>Problemas com atalhos:</b> repetir o atalho fecha o painel; o outro atalho troca a aba. Se Ctrl+Q ou Ctrl+Shift+Q não funcionarem:<br>
+      <span id="keysNow" class="keys-now"></span> <button id="btnKeys" class="link" title="Pede ao Excel para usar Ctrl+Q e Ctrl+Shift+Q nos dois comandos do Rastreador">Ajustar para Ctrl+Q / Ctrl+Shift+Q</button><br><button id="btnKeysClear" class="link" title="Apaga os atalhos guardados por &quot;Ajustar&quot; nas suas configurações do Office; voltam a valer os do manifest">Limpar ajustes</button></p>
+    <p class="help-ver"><span id="helpVer"></span> · <a href="https://amiltonveronez.github.io/excel-rastreador/" target="_blank" rel="noopener">página do Rastreador</a></p>
+  </div>
+
+  <div id="updNote" class="upd-note hidden">
+    Atualização disponível para os atalhos. <a href="#" id="updLink">Como atualizar</a>
+    <button id="updClose" class="link" title="Fechar este aviso" aria-label="Fechar este aviso">✕</button>
+  </div>
+  <div id="msg" class="msg hidden" role="status" aria-live="polite"></div>
+
+  <main id="main" class="hidden">
+    <nav id="crumbs" class="crumbs" aria-label="Caminho percorrido"></nav>
+
+    <section class="card">
+      <div class="cell-head">
+        <a href="#" id="cellAddr" class="addr" title="Ir para a célula"></a>
+        <span id="cellKind" class="badge"></span>
+        <span id="cellValue" class="val"></span>
+      </div>
+      <div id="formulaBox" class="formula-box"></div>
+      <div class="edit-actions">
+        <button id="btnEdit" class="link hidden" title="Alterar a fórmula desta célula. Nada muda até você clicar em Aplicar.">✎ Editar fórmula</button>
+        <button id="btnUndo" class="link hidden">↶ Desfazer alteração</button>
+        <button id="btnFmt" class="link hidden" title="Fórmula longa: alterna entre um argumento por linha e o texto corrido">Mostrar em uma linha</button>
+      </div>
+      <div id="editPane" class="edit-pane hidden">
+        <div class="edit-label">Antes: <span id="editBefore"></span></div>
+        <textarea id="editBox" rows="3" spellcheck="false"></textarea>
+        <div class="edit-help">Escreva como na barra de fórmulas do seu Excel. Enter aplica, Esc cancela.</div>
+        <div class="edit-buttons"><button id="btnApply" class="primary">Aplicar</button><button id="btnCancel">Cancelar</button></div>
+        <div id="editMsg" class="edit-msg"></div>
+      </div>
+      <div id="hints" class="hints"></div>
+    </section>
+
+    <section class="card explorer">
+      <div class="tabs" role="tablist">
+        <button id="tabPrec" class="tab active" role="tab" aria-selected="true" aria-controls="list" title="Precedentes: células de onde esta puxa dados">De onde vem <span class="cnt" id="cntPrec"></span></button>
+        <button id="tabDep" class="tab" role="tab" aria-selected="false" aria-controls="list" title="Dependentes: células que usam esta">Para onde vai <span class="cnt" id="cntDep"></span></button>
+        <button id="btnFinal" class="tab-toggle" aria-pressed="false">Até o fim</button>
+      </div>
+      <input id="filter" class="filter hidden" type="search" placeholder="Filtrar por endereço, aba ou fórmula">
+      <div id="list" class="list" tabindex="0" aria-label="Lista do nível"></div>
+      <div id="preview" class="preview"></div>
+    </section>
+
+  </main>
+
+  <div id="loading" class="loading hidden">Carregando…</div>
+
+  <script src="formula.js?v=5.6"></script>
+  <script src="evaluator.js?v=5.6"></script>
+  <script src="taskpane.js?v=5.6"></script>
+</body>
+</html>
