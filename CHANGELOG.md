@@ -4,6 +4,8 @@ Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel.
 
 ## Instalador 1.1 (16/12/2026), suplemento 5.6 sem troca
 
+**Correção no mesmo dia:** a primeira publicação do 1.1 tinha a linha que chama o PowerShell cortada (a janela abria e fechava na hora). Corrigido; o teste automático agora confere o fim da parte .cmd.
+
 **Corrigido**
 - O instalador 1.0 registrava o Rastreador como "suplemento de desenvolvedor". No teste real, o Excel não mantinha o botão na guia Página Inicial, mostrava "This add-in could not be started" ao abrir e os atalhos não chegavam, mesmo depois de "Limpar ajustes" e "Ajustar". O 1.1 volta ao método que funcionava (catálogo em pasta compartilhada), agora automático.
 

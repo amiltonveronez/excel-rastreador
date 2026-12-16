@@ -11,6 +11,8 @@ for (const f of files) {
   assert(!/[^\r]\n/.test(t), f + ": linhas precisam de CRLF");
   const batch = t.slice(0, t.lastIndexOf("#>>PS"));
   assert(/^[\x00-\x7f]*$/.test(batch), f + ": parte .cmd so com ASCII");
+  // the .cmd part must end with the PowerShell call, pause and exit before the marker line
+  assert(/powershell -NoProfile .*LastIndexOf\('#>>PS'\); & \(\[ScriptBlock\]::Create\(\$t\.Substring\(\$i\)\)\)"\r\necho\.\r\npause\r\nexit \/b\r\n$/.test(batch), f + ": final da parte .cmd");
   assert(t.includes("$AddinId       = '" + id + "'"), f + ": Id do suplemento");
   const m = /Rastreador-Instalador-(\d+\.\d+)\.cmd/.exec(f);
   const url = /set "RASTREADOR_MANIFEST=([^"]+)"/.exec(t)[1];

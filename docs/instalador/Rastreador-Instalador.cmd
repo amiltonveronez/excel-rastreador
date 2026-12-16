@@ -3,7 +3,7 @@ rem Rastreador de Formulas - instalar, atualizar ou desinstalar (somente no seu 
 rem Este arquivo e texto puro: abra no Bloco de Notas para ler tudo antes de executar.
 rem Nao instala programas. Mexe somente em:
 rem   - a pasta %LOCALAPPDATA%\RastreadorFormulas (onde fica o manifest, arquivo que diz ao Excel onde esta o Rastreador)
-rem   - o compartilhamento \\<este computador>\RastreadorFormulas dessa pasta, com leitura so para o seu usuario
+rem   - o compartilhamento \\NOME-DO-COMPUTADOR\RastreadorFormulas dessa pasta, com leitura so para o seu usuario
 rem     (o Excel so aceita catalogos em pasta compartilhada; criar ou remover pede administrador uma vez)
 rem   - o registro HKCU\Software\Microsoft\Office\16.0\WEF\TrustedCatalogs (lista de catalogos confiaveis do Excel)
 rem   - o cache de suplementos do Office (%LOCALAPPDATA%\Microsoft\Office\16.0\Wef)
@@ -12,7 +12,11 @@ setlocal
 set "RASTREADOR_CANAL=mais recente"
 set "RASTREADOR_MANIFEST=https://amiltonveronez.github.io/excel-rastreador/manifest.xml"
 set "RASTREADOR_SELF=%~f0"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=[IO.File]::ReadAllText($env:RASTREADOR_SELF,[Text.Encoding]::UTF8); $i=$t.LastIndexOf('#>>PS
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=[IO.File]::ReadAllText($env:RASTREADOR_SELF,[Text.Encoding]::UTF8); $i=$t.LastIndexOf('#>>PS'); & ([ScriptBlock]::Create($t.Substring($i)))"
+echo.
+pause
+exit /b
+#>>PS
 # ---- Parte em PowerShell (o .cmd acima so chama este trecho) ----
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
