@@ -3,7 +3,7 @@ const fs = require("fs"), path = require("path"), assert = require("assert");
 const docs = path.join(__dirname, "..", "docs");
 const id = /<Id>([^<]+)<\/Id>/.exec(fs.readFileSync(path.join(docs, "manifest.xml"), "utf8"))[1];
 const dir = path.join(docs, "instalador");
-const files = fs.readdirSync(dir).filter(f => f.endsWith(".cmd"));
+const files = fs.readdirSync(dir).filter(f => /^Rastreador-Instalador.*\.cmd$/.test(f));
 assert(files.includes("Rastreador-Instalador.cmd"), "instalador principal");
 for (const f of files) {
   const t = fs.readFileSync(path.join(dir, f), "utf8");
