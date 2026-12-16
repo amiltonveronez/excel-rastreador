@@ -2,6 +2,26 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## Instalador 1.1 (16/12/2026), suplemento 5.6 sem troca
+
+**Corrigido**
+- O instalador 1.0 registrava o Rastreador como "suplemento de desenvolvedor". No teste real, o Excel não mantinha o botão na guia Página Inicial, mostrava "This add-in could not be started" ao abrir e os atalhos não chegavam, mesmo depois de "Limpar ajustes" e "Ajustar". O 1.1 volta ao método que funcionava (catálogo em pasta compartilhada), agora automático.
+
+**Como funciona agora**
+- Baixa o manifest para `%LOCALAPPDATA%\RastreadorFormulas` e compartilha essa pasta como `\\<este computador>\RastreadorFormulas`, com leitura só para o usuário que instalou. Criar e remover o compartilhamento pede permissão de administrador uma vez (o Windows mostra a janela de confirmação). Atualizar não pede.
+- Cadastra o catálogo confiável no Excel (`HKCU\...\WEF\TrustedCatalogs\{Id fixo}`, com "mostrar no menu" ligado).
+- Remove o registro de suplemento de desenvolvedor deixado pelo 1.0 e oferece remover cadastros antigos de outras pastas do Rastreador.
+- Na primeira instalação ainda falta um passo no Excel: Home > Add-ins > More Add-ins > SHARED FOLDER > Rastreador de Fórmulas > Add.
+
+**Roteiro de teste** (no seu PC, que está com o 1.0 instalado)
+1. Feche o Excel. Baixe de novo `https://amiltonveronez.github.io/excel-rastreador/instalador/Rastreador-Instalador.cmd` (substitua o arquivo antigo) e dê dois cliques.
+2. Escolha 1. Esperado: o Windows pede permissão de administrador (clique em Sim); aparecem "Pasta compartilhada: \\<seu computador>\RastreadorFormulas", "Removido o registro de suplemento de desenvolvedor…" e "Rastreador instalado".
+3. Abra `Exemplo-Rastreador.xlsx` e faça o passo indicado: Home > Add-ins > More Add-ins > SHARED FOLDER > Rastreador de Fórmulas > Add. Esperado: só um Rastreador na lista.
+4. Aba Testes, célula B5 (INDEX/MATCH): Ctrl+Q abre o painel; com o painel aberto, Ctrl+Shift+Q troca para "Para onde vai".
+5. Feche o Excel por completo e abra de novo. Esperado: o botão Rastrear Fórmulas continua na guia Home, sem a mensagem "could not be started", e Ctrl+Q funciona.
+6. Rode o instalador de novo e escolha 1. Esperado: "Rastreador atualizado", sem pedir administrador.
+7. Opcional: escolha 2 (desinstalar). Esperado: pede administrador para remover o compartilhamento; "Removido: cadastro no Excel, pasta compartilhada, pasta RastreadorFormulas"; o Rastreador some do Excel. Depois instale de novo (item 2 e 3).
+
 ## Instalador 1.0 (16/12/2026), suplemento 5.6 sem troca
 
 **Novo**

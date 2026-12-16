@@ -12,6 +12,8 @@ import os, re, shutil, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
 BASE = "https://amiltonveronez.github.io/excel-rastreador"
+# Id fixo do catalogo confiavel que o instalador cadastra no Excel (nunca mudar: e como o instalador se reconhece).
+CATALOG_ID = "cd74bc71-71a8-4028-a579-4deac394b12d"
 SITE_FILES = ["taskpane.html", "taskpane.js", "taskpane.css", "formula.js", "evaluator.js", "shortcuts-v4.json"]
 
 
@@ -35,7 +37,7 @@ def addin_id():
 
 def installer(canal, manifest_url, out_name):
     t = read(os.path.join(ROOT, "tools", "instalador.template.cmd"))
-    t = t.replace("{{CANAL}}", canal).replace("{{MANIFEST_URL}}", manifest_url).replace("{{ADDIN_ID}}", addin_id())
+    t = t.replace("{{CANAL}}", canal).replace("{{MANIFEST_URL}}", manifest_url).replace("{{ADDIN_ID}}", addin_id()).replace("{{CATALOG_ID}}", CATALOG_ID)
     assert "{{" not in t, "placeholder sem valor"
     write(os.path.join(DOCS, "instalador", out_name), t, crlf=True)
     print("instalador:", out_name, "->", manifest_url)
