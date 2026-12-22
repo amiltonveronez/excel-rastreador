@@ -17,6 +17,9 @@ Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel.
 - Em caso de erro, a mensagem diz o que já foi feito, ou que nada foi alterado.
 - Atalho com "This add-in could not be started": o comando do Excel "Reset Office Add-in Shortcut Preferences" resolveu no teste real. O instalador mostra essa orientação.
 
+**Testes**
+- `test/instalador.sim.ps1` executa o instalador inteiro com registro, compartilhamento, administrador e internet simulados (precisa do PowerShell 7). Não substitui o teste no Windows, que usa a versão 5.1.
+
 **Limites**
 - Não existe forma documentada de o instalador fazer o "Add" ou o Reset no lugar da pessoa.
 - Se uma versão futura mudar o botão, a Microsoft avisa que cada usuário precisa adicionar o suplemento de novo.

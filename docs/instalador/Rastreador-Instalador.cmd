@@ -101,7 +101,7 @@ function EstadoCompartilhamento {
 
 function ManifestVisivel([string]$esperado) {
   # O Excel le pela rede: confere se o que ele vai ler e mesmo o arquivo esperado
-  $f = Join-Path $Unc 'manifest.xml'
+  $f = $Unc + '\manifest.xml'
   try { return ((Get-FileHash -LiteralPath $f -ErrorAction Stop).Hash -eq (Get-FileHash -LiteralPath $esperado -ErrorAction Stop).Hash) } catch { return $false }
 }
 
