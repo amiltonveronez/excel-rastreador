@@ -23,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
-$VersaoInstalador = '1.2'
+$VersaoInstalador = '1.2.1'
 $AddinId       = '{{ADDIN_ID}}'
 $CatalogoId    = '{{CATALOG_ID}}'
 $Canal         = $env:RASTREADOR_CANAL
@@ -291,6 +291,7 @@ function Desinstalar {
   else { Write-Host 'Este instalador não tinha instalado nada neste usuário.' }
   Write-Host 'Se Ctrl+Q ou Ctrl+Shift+Q ainda mostrarem um erro do Rastreador, digite na caixa de pesquisa do Excel:'
   Write-Host '   Reset Office Add-in Shortcut Preferences'
+  Write-Host 'Depois aperte cada atalho. O Excel ainda pode citar o Rastreador: escolha a primeira opção, que é a do próprio Excel.'
 }
 
 try {

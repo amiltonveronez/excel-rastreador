@@ -93,7 +93,7 @@ Caso 'resto do 1.0'; $R["$Wef\Developer"] = [ordered]@{ $Id = 'x'; outro = 'y' }
 Caso 'desinstalar, administrador recusado'; $f = Foto; $global:RecusaUac = $true; Rodar 2; Tem 'Nada foi alterado.'; Ok ($f -eq (Foto)) 'nada mudou'
 Caso 'desinstalar'; $global:RecusaUac = $false; Catalogo 'aaa' '\\srv\outros' 0; [IO.File]::WriteAllText((Join-Path $Pasta 'meu.txt'), 'x'); Rodar 2
 Ok (-not $R.ContainsKey($Nosso)) 'catalogo sai'; Ok ($R[$Shares].Count -eq 0) 'compartilhamento sai'; Ok ($R.ContainsKey("$Cat\{aaa}")) 'catalogo de terceiro fica'; Ok ([IO.File]::Exists((Join-Path $Pasta 'meu.txt'))) 'arquivo alheio fica'; Ok (-not [IO.File]::Exists((Join-Path $Pasta 'manifest.xml'))) 'manifest sai'
-Caso 'desinstalar sem nada'; Novo; $f = Foto; Rodar 2; Tem 'não tinha instalado nada'; Ok ($Uac -eq 0) 'sem administrador'; Ok ($f -eq (Foto)) 'nada mudou'
+Caso 'desinstalar sem nada'; Novo; $f = Foto; Rodar 2; Tem 'não tinha instalado nada'; Tem 'escolha a primeira opção'; Ok ($Uac -eq 0) 'sem administrador'; Ok ($f -eq (Foto)) 'nada mudou'
 Caso 'catalogo antigo: S'; Novo; Catalogo 'old' '\\PC\RastreadorAntigo' 1; Rodar 1 S; Ok (-not $R.ContainsKey("$Cat\{old}")) 'antigo sai'; Ok ($R[$Nosso].Flags -eq 1) 'novo entra'
 Caso 'catalogo antigo: N'; Novo; Catalogo 'old' '\\PC\RastreadorAntigo' 1; $f = Foto; Rodar 1 N; Tem 'Parei para não prejudicar'; Ok ($f -eq (Foto)) 'nada mudou'
 Caso 'terceiro em uso'; Novo; Catalogo 'ter' '\\srv\empresa' 1; $f = Foto; Rodar 1; Tem '\\srv\empresa'; Ok ($f -eq (Foto)) 'nada mudou'; Ok ($Uac -eq 0) 'sem administrador'
