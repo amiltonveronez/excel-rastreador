@@ -20,6 +20,11 @@ Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel.
 **Testes**
 - `test/instalador.sim.ps1` executa o instalador inteiro com registro, compartilhamento, administrador e internet simulados (precisa do PowerShell 7). Não substitui o teste no Windows, que usa a versão 5.1.
 
+**Resultado no Windows real (22/12/2026)**
+- Itens 1 e 3 do roteiro: conforme esperado.
+- Itens 2 e 5: funcionaram. O botão não apareceu ao abrir o Excel, mas voltou ao usar o atalho, sem "Add". Provável causa: o Excel ainda lembrava da instalação anterior. Numa primeira instalação, conte com o "Add".
+- Item 4: o botão sumiu, mas o atalho ainda mostrou "This add-in could not be started". O registro do atalho fica guardado no Excel, e apagar o cache inteiro atingiria outros suplementos. Falta testar se o Reset resolve isso depois de desinstalar.
+
 **Limites**
 - Não existe forma documentada de o instalador fazer o "Add" ou o Reset no lugar da pessoa.
 - Se uma versão futura mudar o botão, a Microsoft avisa que cada usuário precisa adicionar o suplemento de novo.
