@@ -2,6 +2,15 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## Instalador 1.2.1 (22/12/2026), suplemento 5.6 sem troca
+
+**Mudou**
+- Um instalador só. Saíram o instalador do piloto (`Rastreador-Instalador-5.6.cmd`) e a cópia fixa `docs/v5.6/`, que só ele usava. Todos recebem sempre a versão mais recente.
+- Desinstalar: a mensagem explica o que fazer depois do Reset. Teste real: o erro do atalho some, e o Excel passa a perguntar entre o comando dele e o do Rastreador, porque ainda guarda o registro do suplemento. A saída é escolher a opção do próprio Excel.
+
+**Decidido**
+- Teclas Ctrl+Q e Ctrl+Shift+Q mantidas, sem tratar conflito com outros suplementos que usem as mesmas.
+
 ## Instalador 1.2 (22/12/2026), suplemento 5.6 sem troca
 
 **Corrigido**
