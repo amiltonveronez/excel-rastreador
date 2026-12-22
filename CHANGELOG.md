@@ -2,6 +2,32 @@
 
 Cada versão traz o que mudou, o que foi decidido e o roteiro de teste no Excel. O código de cada versão está no histórico do GitHub (commits); o site publica sempre a versão atual da pasta `docs/`.
 
+## Instalador 1.2 (22/12/2026), suplemento 5.6 sem troca
+
+**Corrigido**
+- O 1.1 apagava o cache de suplementos do Office a cada execução. No teste real, isso tirava o botão da guia Página Inicial e os atalhos paravam até refazer o "Add". O 1.2 não mexe no cache, que também guarda dados de outros suplementos web.
+- Se já está tudo atualizado, o instalador não altera nada.
+- Se o catálogo do Rastreador foi desmarcado em "Show in Menu", o instalador marca de novo.
+
+**Proteção de outros suplementos**
+- O Excel mostra uma pasta compartilhada por vez. Se outra já está em uso, o instalador para antes de alterar algo. Também para se a empresa define regras de suplementos ou se o nome do compartilhamento já é usado por outra pasta.
+- Desinstalar remove só o que o instalador criou. A permissão de administrador vem primeiro: se for recusada, nada muda.
+
+**Clareza**
+- Em caso de erro, a mensagem diz o que já foi feito, ou que nada foi alterado.
+- Atalho com "This add-in could not be started": o comando do Excel "Reset Office Add-in Shortcut Preferences" resolveu no teste real. O instalador mostra essa orientação.
+
+**Limites**
+- Não existe forma documentada de o instalador fazer o "Add" ou o Reset no lugar da pessoa.
+- Se uma versão futura mudar o botão, a Microsoft avisa que cada usuário precisa adicionar o suplemento de novo.
+
+**Roteiro de teste** (com o Rastreador já funcionando)
+1. Feche o Excel, rode o 1.2 e escolha 1. Esperado: "O Rastreador já está atualizado… Nada foi alterado", sem pedir administrador.
+2. Abra o Excel. Esperado: botão na guia Home e os dois atalhos funcionando, sem "Add" nem Reset. Feche e repita.
+3. Trusted Add-in Catalogs: desmarque "Show in Menu" do Rastreador, feche o Excel e rode a opção 1. Esperado: "Rastreador atualizado"; a marca volta.
+4. Opção 2 e recuse o administrador. Esperado: "Nada foi alterado". Opção 2 de novo e aceite. Esperado: o botão some.
+5. Opção 1. Esperado: pede administrador uma vez; depois do "Add", botão e atalhos funcionam (Reset só se o atalho der erro).
+
 ## Instalador 1.1 (16/12/2026), suplemento 5.6 sem troca
 
 **Correção no mesmo dia:** a primeira publicação do 1.1 tinha a linha que chama o PowerShell cortada (a janela abria e fechava na hora). Corrigido; o teste automático agora confere o fim da parte .cmd.

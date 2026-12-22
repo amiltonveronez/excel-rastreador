@@ -12,8 +12,16 @@ for (const f of files) {
   const batch = t.slice(0, t.lastIndexOf("#>>PS"));
   assert(/^[\x00-\x7f]*$/.test(batch), f + ": parte .cmd so com ASCII");
   // the .cmd part must end with the PowerShell call, pause and exit before the marker line
-  assert(/powershell -NoProfile .*LastIndexOf\('#>>PS'\); & \(\[ScriptBlock\]::Create\(\$t\.Substring\(\$i\)\)\)"\r\necho\.\r\npause\r\nexit \/b\r\n$/.test(batch), f + ": final da parte .cmd");
+  assert(/"%SystemRoot%\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe" -NoProfile .*LastIndexOf\('#>>PS'\); & \(\[ScriptBlock\]::Create\(\$t\.Substring\(\$i\)\)\)"\r\necho\.\r\npause\r\nexit \/b\r\n$/.test(batch), f + ": final da parte .cmd");
   assert(t.includes("$AddinId       = '" + id + "'"), f + ": Id do suplemento");
+  // 1.1 cleared the Office add-in cache on every run: that dropped the ribbon button and touched other add-ins
+  const code = t.split("\r\n").filter(l => !/^\s*(#|rem )/.test(l)).join("\n");
+  assert(!/LimparCache|LOCALAPPDATA[^\n]*Office|\$Cache\b/i.test(code), f + ": nao pode mexer no cache do Office");
+  // questions and the check for other visible catalogs come before the first change
+  const inst = code.slice(code.indexOf("function Instalar {"), code.indexOf("function Desinstalar {"));
+  const at = s => { const i = inst.indexOf(s); assert(i >= 0, f + ": falta " + s); return i; };
+  assert(at("$outros.Count -gt 0") < at("New-Item -ItemType Directory"), f + ": conferir outros catalogos antes de alterar");
+  assert(at("CriarCompartilhamento") < at("New-Item -Path $NossoCat"), f + ": cadastro no Excel por ultimo");
   const m = /Rastreador-Instalador-(\d+\.\d+)\.cmd/.exec(f);
   const url = /set "RASTREADOR_MANIFEST=([^"]+)"/.exec(t)[1];
   if (m) {
